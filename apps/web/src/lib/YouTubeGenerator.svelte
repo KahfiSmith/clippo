@@ -306,18 +306,24 @@
         <a class="button compact" href={watchUrl} target="_blank" rel="noopener noreferrer">Watch source on YouTube</a>
       {/if}
     </div>
-    {#if !localMode}
-      <label class="field"><span id="scan-mode-label">Mode</span>
+    {#snippet scanModeField()}
+      <label class="field scan-mode"><span id="scan-mode-label">Mode</span>
         <select aria-labelledby="scan-mode-label" bind:value={searchMode} disabled={!!busy}>
           <option value="heatmap">Scan heatmap (Most Replayed)</option><option value="manual">Custom start/end</option>
         </select>
       </label>
-    {/if}
+    {/snippet}
     {#if localMode || searchMode === 'manual'}
-      {#if !settingsVisible}{@render ratioField()}{/if}
+      {#if !localMode}
+        <div class="actions moment-actions">
+          {@render scanModeField()}
+          {#if !settingsVisible}{@render ratioField()}{/if}
+        </div>
+      {/if}
       {@render manualFields()}
     {:else}
       <form id="clipper-scan" class="actions moment-actions" onsubmit={find}>
+        {@render scanModeField()}
         {#if !settingsVisible}{@render ratioField()}{/if}
         <label class="field"><span>Clip length (s)</span><input type="number" min="15" max="180" required bind:value={seconds} disabled={!!busy} /></label>
         <label class="field"><span>Padding (s)</span><input type="number" min="0" max="30" required bind:value={padding} disabled={!!busy} /></label>
@@ -508,6 +514,8 @@
   .ratio-guide { display: flex; align-items: center; gap: .5rem; color: var(--muted); }
   .ratio-guide span { height: 1.6rem; border: 1px solid var(--accent); border-radius: .2rem; }
   .moment-actions select { width: 8.5rem; }
+  .scan-mode { flex: 1 1 15rem; }
+  .moment-actions .scan-mode select { width: 100%; }
   .pane { min-width: 0; padding: 1rem; gap: .7rem; }
   .settings-pane { border-left: 1px solid var(--border); }
   .moment-pane p { font-size: .88rem; }
