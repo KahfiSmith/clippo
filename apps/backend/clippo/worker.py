@@ -1,0 +1,197 @@
+"""Run one media job at a time from the local SQLite queue."""
+
+import errno
+import hashlib
+import logging
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from sqlalchemy import select, text, update
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from .contracts import MediaFacts
+from .db import Asset, Export, Job, Source, new_id, open_engine
+from .media import MediaError, probe, transcode, validate_output
+from .storage import Settings, StorageError
+
+LEASE_SECONDS = 30
+MAX_ATTEMPTS = 2
+log = logging.getLogger(__name__)
+
+
+class LeaseLost(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Claim:
+    job_id: str
+    token: str
+    kind: str
+    source_id: str
+
+
+def claim_job(engine: Engine) -> Claim | None:
+    now = int(time.time())
+    with Session(engine) as db, db.begin():
+        db.execute(text("BEGIN IMMEDIATE"))
+        expired = db.scalars(select(Job).where(Job.state == "running", Job.lease_until <= now))
+        for job in expired:
+            job.state = "queued" if job.attempts < MAX_ATTEMPTS else "failed"
+            job.stage = job.state
+            job.error = None if job.state == "queued" else "Processing was interrupted twice."
+            job.lease_token = job.lease_until = None
+        db.flush()
+        if db.scalar(select(Job.id).where(Job.state == "running").limit(1)):
+            return None
+        job = db.scalar(select(Job).where(Job.state == "queued").order_by(Job.created_at).limit(1))
+        if job is None:
+            return None
+        job.state, job.stage = "running", "starting"
+        job.attempts += 1
+        job.lease_token = new_id()
+        job.lease_until = now + LEASE_SECONDS
+        return Claim(job.id, job.lease_token, job.kind, job.source_id)
+
+
+def update_lease(engine: Engine, claim: Claim, **values) -> None:
+    now = int(time.time())
+    with Session(engine) as db, db.begin():
+        result = db.execute(update(Job).where(
+            Job.id == claim.job_id, Job.state == "running",
+            Job.lease_token == claim.token, Job.lease_until > now,
+        ).values({"lease_until": now + LEASE_SECONDS, **values}))
+        if result.rowcount != 1:
+            raise LeaseLost
+
+
+def file_hash(path: Path, heartbeat: Callable[[], None]) -> str:
+    digest = hashlib.sha256()
+    check_at = time.monotonic() + 4
+    with path.open("rb") as item:
+        while block := item.read(1024 * 1024):
+            digest.update(block)
+            if time.monotonic() >= check_at:
+                heartbeat()
+                check_at = time.monotonic() + 4
+    return digest.hexdigest()
+
+
+def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
+    stage = settings.media_path("temp", claim.token)
+    source_path = settings.media_path("sources", claim.source_id, ".upload")
+    importing = claim.kind == "import"
+    directory = "proxies" if importing else "exports"
+    final = settings.media_path(directory, claim.token)
+    moved = False
+    committed = False
+
+    def heartbeat() -> None:
+        update_lease(engine, claim)
+
+    try:
+        with Session(engine) as db:
+            source = db.get(Source, claim.source_id)
+            if source is None or not source_path.is_file():
+                raise MediaError("The original video is missing from Clippo storage.")
+            if importing:
+                start_ms = 0
+            else:
+                item = db.scalars(select(Export).where(Export.job_id == claim.job_id)).one()
+                start_ms = item.start_ms
+                duration_ms = item.end_ms - item.start_ms
+                facts = MediaFacts.model_validate(source.metadata_json)
+                original = db.get(Asset, source.original_id)
+                expected_hash = original.sha256 if original else None
+
+        if importing:
+            update_lease(engine, claim, stage="probing")
+            facts = probe(source_path, heartbeat)
+            duration_ms = facts.duration_ms
+            digest = file_hash(source_path, heartbeat)
+        else:
+            update_lease(engine, claim, stage="checking_source")
+            if not expected_hash or file_hash(source_path, heartbeat) != expected_hash:
+                raise MediaError("The original video was changed. Reimport it in a new project.")
+        # The encoder limits output bitrate. Reserve space for that bound plus headroom.
+        settings.require_space(duration_ms * (300 if importing else 2100) + 8 * 1024**2)
+        update_lease(engine, claim, stage="creating_proxy" if importing else "encoding")
+        transcode(source_path, stage, heartbeat, duration_ms, start_ms=start_ms, proxy=importing)
+        update_lease(engine, claim, stage="verifying")
+        validate_output(stage, heartbeat, facts, duration_ms)
+        output_asset = Asset(id=claim.token, kind=directory, bytes=stage.stat().st_size)
+
+        with Session(engine) as db, db.begin():
+            db.execute(text("BEGIN IMMEDIATE"))
+            job = db.get(Job, claim.job_id)
+            if (job.lease_token != claim.token or job.state != "running"
+                    or job.lease_until <= int(time.time())):
+                raise LeaseLost
+            db.add(output_asset)
+            if importing:
+                db.add(Asset(id=claim.source_id, kind="sources", bytes=source_path.stat().st_size,
+                             sha256=digest))
+                db.flush()
+                source = db.get(Source, claim.source_id)
+                source.original_id = claim.source_id
+                source.proxy_id = output_asset.id
+                source.metadata_json = facts.model_dump()
+            else:
+                db.flush()
+                item = db.scalars(select(Export).where(Export.job_id == job.id)).one()
+                item.asset_id = output_asset.id
+            stage.rename(final)
+            moved = True
+            job.state, job.stage = "succeeded", "ready"
+            job.lease_token = job.lease_until = None
+        committed = True
+    finally:
+        stage.unlink(missing_ok=True)
+        if moved and not committed:
+            final.unlink(missing_ok=True)
+
+
+def work_once(engine: Engine, settings: Settings) -> bool:
+    claim = claim_job(engine)
+    if claim is None:
+        return False
+    try:
+        run_job(engine, settings, claim)
+    except LeaseLost:
+        log.info("Job lease expired: %s", claim.job_id)
+    except Exception as exc:
+        if isinstance(exc, (MediaError, StorageError)):
+            message = str(exc)
+        elif isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            message = "Free up disk space in Clippo storage and try again."
+        else:
+            log.exception("Job failed: %s", claim.job_id)
+            message = "Media processing failed. Check the worker log and try again."
+        try:
+            update_lease(engine, claim, state="failed", stage="failed", error=message,
+                         lease_token=None, lease_until=None)
+        except LeaseLost:
+            log.info("Job lease expired: %s", claim.job_id)
+    return True
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    settings = Settings.from_env()
+    settings.prepare()
+    engine = open_engine(settings)
+    try:
+        while True:
+            if not work_once(engine, settings):
+                time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    main()
