@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import JSON, ForeignKey, Index, URL, create_engine, event
+from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint, URL, create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -91,6 +91,56 @@ class Export(Base):
     start_ms: Mapped[int]
     end_ms: Mapped[int]
     created_at: Mapped[str] = mapped_column(default=timestamp)
+
+
+class Transcript(Base):
+    __tablename__ = "transcripts"
+    __table_args__ = (
+        UniqueConstraint("source_id", "version", name="transcripts_source_version"),
+        UniqueConstraint("source_id", "format", "sha256", "parser_version", "language",
+                         name="transcripts_import_identity"),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"))
+    version: Mapped[int]
+    name: Mapped[str]
+    format: Mapped[str]
+    sha256: Mapped[str]
+    parser_version: Mapped[int]
+    language: Mapped[str]
+    segment_count: Mapped[int]
+    word_count: Mapped[int]
+    estimated_word_count: Mapped[int]
+    has_overlaps: Mapped[bool]
+    created_at: Mapped[str] = mapped_column(default=timestamp)
+
+
+class TranscriptSegment(Base):
+    __tablename__ = "transcript_segments"
+    __table_args__ = (
+        UniqueConstraint("transcript_id", "ordinal", name="transcript_segments_ordinal"),
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    transcript_id: Mapped[str] = mapped_column(ForeignKey("transcripts.id"))
+    ordinal: Mapped[int]
+    text: Mapped[str]
+    start_ms: Mapped[int]
+    end_ms: Mapped[int]
+    word_count: Mapped[int]
+    estimated_word_count: Mapped[int]
+
+
+class TranscriptWord(Base):
+    __tablename__ = "transcript_words"
+
+    segment_id: Mapped[str] = mapped_column(ForeignKey("transcript_segments.id"), primary_key=True)
+    ordinal: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str]
+    start_ms: Mapped[int]
+    end_ms: Mapped[int]
+    quality: Mapped[str]
 
 
 def open_engine(settings: Settings) -> Engine:
