@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { api, errorMessage, type Clip, type ProjectDetail, type Trim } from '$lib/api/client';
   import { jobLabel, timecode } from '$lib/format';
+  import CandidatePanel from '$lib/CandidatePanel.svelte';
   import TranscriptPanel from '$lib/TranscriptPanel.svelte';
 
   let project = $state<ProjectDetail>();
@@ -77,6 +78,12 @@
       loadTrim(project?.clips.find((clip) => clip.id === id));
       actionError = '';
     }
+  }
+
+  async function selectSavedClip(id: string) {
+    await refresh();
+    const clip = project?.clips.find((item) => item.id === id);
+    if (clip) { loadTrim(clip); seek(clip.start_ms); }
   }
 
   function loadTrim(clip?: Clip) {
@@ -257,6 +264,7 @@
       </section>
 
       {#key project.source.id}
+        <CandidatePanel sourceId={project.source.id} onSeek={seek} onAccepted={selectSavedClip} />
         <TranscriptPanel sourceId={project.source.id} onSeek={seek} />
       {/key}
 

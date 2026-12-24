@@ -476,7 +476,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     from .analysis import register as register_analysis
 
+    from .review import register as register_review
+
     register_analysis(api, engine)
+    register_review(api, engine)
     app.include_router(api)
 
     @app.get("/{path:path}", include_in_schema=False)

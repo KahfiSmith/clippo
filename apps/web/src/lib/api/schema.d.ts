@@ -245,10 +245,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/analyses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Analyses */
+        get: operations["list_analyses_api_v1_sources__source_id__analyses_get"];
+        put?: never;
+        /** Enqueue Analysis */
+        post: operations["enqueue_analysis_api_v1_sources__source_id__analyses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analyses/{id}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Candidates */
+        get: operations["candidates_api_v1_analyses__id__candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/candidates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Review Candidate */
+        patch: operations["review_candidate_api_v1_candidates__id__patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AnalysisInput */
+        AnalysisInput: {
+            /**
+             * Min Ms
+             * @default 30000
+             */
+            min_ms: number;
+            /**
+             * Max Ms
+             * @default 60000
+             */
+            max_ms: number;
+            /**
+             * Threshold
+             * @default 60
+             */
+            threshold: number;
+            /**
+             * Limit
+             * @default 10
+             */
+            limit: number;
+            /** Transcript Id */
+            transcript_id: string;
+        };
+        /** AnalysisResult */
+        AnalysisResult: {
+            /** Id */
+            id: string;
+            /** Transcript Id */
+            transcript_id: string;
+            /** Algorithm */
+            algorithm: string;
+            config: components["schemas"]["RankingConfig"];
+            /** Outcome */
+            outcome: string | null;
+            /** Sampled */
+            sampled: boolean;
+            job: components["schemas"]["JobView"];
+            /** Candidates */
+            candidates: components["schemas"]["CandidateView"][];
+        };
+        /** AnalysisView */
+        AnalysisView: {
+            /** Id */
+            id: string;
+            /** Transcript Id */
+            transcript_id: string;
+            /** Algorithm */
+            algorithm: string;
+            config: components["schemas"]["RankingConfig"];
+            /** Outcome */
+            outcome: string | null;
+            /** Sampled */
+            sampled: boolean;
+            job: components["schemas"]["JobView"];
+        };
+        /** CandidateView */
+        CandidateView: {
+            /** Id */
+            id: string;
+            /** Rank */
+            rank: number;
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+            /** Score */
+            score: number;
+            /** Features */
+            features: {
+                [key: string]: unknown;
+            };
+            /** Reasons */
+            reasons: string[];
+            /** Excerpt */
+            excerpt: string;
+            /** Timing Quality */
+            timing_quality: string;
+            /** State */
+            state: string;
+            /** Clip Id */
+            clip_id: string | null;
+        };
         /** ClipView */
         ClipView: {
             /** Name */
@@ -360,6 +496,37 @@ export interface components {
             clips: components["schemas"]["ClipView"][];
             /** Exports */
             exports: components["schemas"]["ExportView"][];
+        };
+        /** RankingConfig */
+        RankingConfig: {
+            /**
+             * Min Ms
+             * @default 30000
+             */
+            min_ms: number;
+            /**
+             * Max Ms
+             * @default 60000
+             */
+            max_ms: number;
+            /**
+             * Threshold
+             * @default 60
+             */
+            threshold: number;
+            /**
+             * Limit
+             * @default 10
+             */
+            limit: number;
+        };
+        /** ReviewInput */
+        ReviewInput: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "accept" | "reject" | "reset";
         };
         /** SessionView */
         SessionView: {
@@ -1029,6 +1196,140 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_analyses_api_v1_sources__source_id__analyses_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_analysis_api_v1_sources__source_id__analyses_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    candidates_api_v1_analyses__id__candidates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_candidate_api_v1_candidates__id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandidateView"];
+                };
             };
             /** @description Validation Error */
             422: {

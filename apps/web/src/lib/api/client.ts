@@ -20,7 +20,7 @@ class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = init.method ?? 'GET';
   const mutation = method !== 'GET';
   const headers = new Headers(init.headers);
@@ -43,7 +43,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-function send<T>(method: 'POST' | 'PUT', path: string, body: object) {
+export function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: object) {
   return request<T>(path, {
     method,
     body: JSON.stringify(body),
