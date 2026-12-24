@@ -1,0 +1,8 @@
+/storage/
+/out/
+.venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+.svelte-kit/
+/apps/web/build/
