@@ -35,8 +35,8 @@
   const dirty = $derived(!selected || selected.name !== name.trim() ||
     selected.start_ms !== startMs || selected.end_ms !== endMs);
   const hasPending = $derived(
-    ['queued', 'running'].includes(project?.source?.job.state ?? '') ||
-    !!project?.exports.some((item) => ['queued', 'running'].includes(item.job.state))
+    ['queued', 'running', 'cancel_requested'].includes(project?.source?.job.state ?? '') ||
+    !!project?.exports.some((item) => ['queued', 'running', 'cancel_requested'].includes(item.job.state))
   );
 
   async function refresh() {

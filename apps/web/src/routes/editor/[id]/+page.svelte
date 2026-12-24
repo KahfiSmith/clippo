@@ -219,12 +219,39 @@
     if (!Number.isFinite(value)) return;
     patchLayer({ [key]: Math.max(key === 'w' || key === 'h' ? .02 : 0, Math.min(1, value)) });
   }
+  function keyboard(event: KeyboardEvent) {
+    if (event.target instanceof HTMLElement
+      && (event.target.isContentEditable || event.target.closest('input, select, textarea, button, a'))) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
+      travel(!event.shiftKey);
+    } else if (event.code === 'Space') {
+      event.preventDefault();
+      void togglePlayback();
+    } else if (draft && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      event.preventDefault();
+      seek(Math.max(draft.start_ms, Math.min(draft.end_ms, position + (event.key === 'ArrowRight' ? 33 : -33))));
+    } else if (event.key === 'Delete' && active && active.kind !== 'video') {
+      removeLayer();
+    }
+  }
   function setTime(key: 'start_ms' | 'end_ms', event: Event) {
     const seconds = (event.currentTarget as HTMLInputElement).valueAsNumber;
     if (!Number.isFinite(seconds)) return;
-    change((next) => { next[key] = Math.round(seconds * 1000); });
+    change((next) => {
+      next[key] = Math.round(seconds * 1000);
+      const duration = next.end_ms - next.start_ms;
+      if (duration < 100) return;
+      for (const layer of next.document.layers) {
+        if (layer.kind === 'video') continue;
+        layer.start_ms = Math.min(layer.start_ms, duration - 1);
+        if (layer.end_ms != null) layer.end_ms = Math.min(layer.end_ms, duration);
+      }
+    });
   }
 </script>
+
+<svelte:window onkeydown={keyboard} />
 
 <svelte:head><title>{draft?.name ?? 'Editor'} · Clippo</title></svelte:head>
 
@@ -245,7 +272,7 @@
   <div class="editor-grid">
     <section class="panel workspace" aria-label="Editor preview">
       <div class="canvas-wrap">
-        <div class="canvas" bind:this={screen} style:aspect-ratio={draft.document.aspect.replace(':', '/')} style:background={draft.document.background}>
+        <div class="canvas" bind:this={screen} style:aspect-ratio={draft.document.aspect.replace(':', '/')} style:--ratio={draft.document.aspect.split(':').map(Number).reduce((a,b) => a / b)} style:background={draft.document.background}>
           {#each draft.document.layers as layer (layer.id)}
             {#if layer.kind === 'video' || (clipTime >= (layer.start_ms ?? 0) && clipTime < (layer.end_ms ?? draft.end_ms - draft.start_ms))}
               <div class="layer" style:left={`${(layer.x ?? 0) * 100}%`} style:top={`${(layer.y ?? 0) * 100}%`}
@@ -367,7 +394,7 @@
 
 <style>
   .canvas-wrap { display: grid; place-items: center; background: #0a0b10; padding: .75rem; }
-  .canvas { position: relative; width: auto; max-width: 100%; height: min(53vh, 32rem); overflow: hidden; container-type: inline-size; }
+  .canvas { position: relative; width: min(100%, calc(min(53vh, 32rem) * var(--ratio))); overflow: hidden; container-type: inline-size; }
   .layer { display: grid; place-items: center; position: absolute; overflow: hidden; }
   .layer video, .layer img { width: 100%; height: 100%; min-height: 0; }
   .caption-frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }

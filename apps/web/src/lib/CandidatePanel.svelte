@@ -40,7 +40,7 @@
       if (runs[0]) await load(runs[0].id);
     });
     const timer = setInterval(() => {
-      if (result && ['queued', 'running'].includes(result.job.state)) {
+      if (result && ['queued', 'running', 'cancel_requested'].includes(result.job.state)) {
         const id = result.id;
         void perform(() => load(id));
       }

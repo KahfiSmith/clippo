@@ -11,6 +11,8 @@
   let cues = $state<TranscriptSegment[]>([]);
   let words = $state<TranscriptWord[]>([]);
   let selectedCue = $state(0);
+  let cueOffset = $state(0);
+  let nextCue = $state<number | null>(null);
   let selectedWord = $state(0);
   let previous = $state('');
   let error = $state('');
@@ -51,11 +53,13 @@
       selectedWord = words[0]?.ordinal ?? 0;
     } catch (cause) { error = errorMessage(cause); }
   }
-  async function loadCues(id: string) {
+  async function loadCues(id: string, offset = 0) {
     try {
-      const data = await api.transcriptSegments(id);
+      const data = await api.transcriptSegments(id, offset);
       if (style?.transcript_id !== id) return;
       cues = data.items;
+      cueOffset = offset;
+      nextCue = data.next_offset;
       if (cues[0]) await showWords(id, cues[0].ordinal);
     } catch (cause) { error = errorMessage(cause); }
   }
@@ -132,6 +136,12 @@
         onchange={(event) => style && showWords(style.transcript_id, Number(event.currentTarget.value))}>
         {#each cues as cue (cue.ordinal)}<option value={cue.ordinal}>{timecode(cue.start_ms)} · {cue.text.slice(0, 45)}</option>{/each}
       </select></label>
+    {/if}
+    {#if cueOffset || nextCue !== null}
+      <div class="actions">
+        <button class="button compact" disabled={!cueOffset} onclick={() => style && loadCues(style.transcript_id, Math.max(0, cueOffset - 50))}>Earlier cues</button>
+        <button class="button compact" disabled={nextCue === null} onclick={() => style && nextCue !== null && loadCues(style.transcript_id, nextCue)}>Later cues</button>
+      </div>
     {/if}
     {#if words.length}
       <label class="field"><span>Edit word</span><select bind:value={selectedWord}>
