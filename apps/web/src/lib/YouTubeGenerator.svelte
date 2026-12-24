@@ -10,9 +10,14 @@
   type Generation = Omit<Schema['GenerateInput'], 'request_id'>;
   type Layout = NonNullable<Generation['layout']>;
   type Effect = NonNullable<Generation['captions']>['effect'];
+  type Title = NonNullable<Generation['title_overlay']>;
+  type Position = Title['position'];
+  const subtitleY: Record<Position, number> = { top: .16, center: .5, bottom: .78 };
+  const titleTop: Record<Position, number> = { top: 8, center: 44.5, bottom: 81 };
   type Draft = {
     moments: Range[]; picked: string[]; seconds: number; layout: Layout; captionMode: string;
     fontId: string; color: string; size: number; effect?: Effect; pending?: { payload: string; id: string };
+    title?: Title; subtitlePosition?: Position; subtitleOpacity?: number;
   };
 
   let { sourceId, watchUrl, mediaReady, mediaDuration, hasAudio, transcript, attachment, attachmentPending, onGenerated }: {
@@ -36,6 +41,9 @@
   let color = $state('#FFFFFF');
   let size = $state(56);
   let captionEffect = $state<Effect>('static');
+  let subtitlePosition = $state<Position>('bottom');
+  let subtitleOpacity = $state(0);
+  let title = $state<Title>({ text: '', position: 'top', background_opacity: 0 });
   let first = $state<number>();
   let last = $state<number>();
   let heatmapStatus = $state<Heatmap['status']>();
@@ -63,6 +71,9 @@
         const draft = JSON.parse(saved) as Draft;
         ({ moments, picked, seconds, layout, captionMode, fontId, color, size, pending } = draft);
         captionEffect = draft.effect ?? 'static';
+        title = draft.title ?? title;
+        subtitlePosition = draft.subtitlePosition ?? 'bottom';
+        subtitleOpacity = draft.subtitleOpacity ?? 0;
       }
     } catch {
       // Session storage may be unavailable in private contexts.
@@ -80,7 +91,10 @@
 
   $effect(() => {
     if (!restored) return;
-    const draft: Draft = { moments, picked, seconds, layout, captionMode, fontId, color, size, effect: captionEffect, pending };
+    const draft: Draft = {
+      moments, picked, seconds, layout, captionMode, fontId, color, size, effect: captionEffect, pending,
+      title, subtitlePosition, subtitleOpacity
+    };
     try { sessionStorage.setItem(`clippo-generator-${sourceId}`, JSON.stringify(draft)); } catch { /* Optional draft. */ }
   });
 
@@ -192,9 +206,11 @@
       if (!active) return;
       const values: Generation = {
         clips, layout,
+        title_overlay: title.text.trim() ? { ...title, text: title.text.trim() } : null,
         captions: transcriptId ? {
           transcript_id: transcriptId, font_id: fontId || null, fill: color, size,
-          effect: captionEffect, active: '#F9DE68', stroke: '#101116', y: .78, max_words: 5, offset_ms: 0
+          effect: captionEffect, active: '#F9DE68', stroke: '#101116', y: subtitleY[subtitlePosition],
+          max_words: 5, offset_ms: 0, background_opacity: subtitleOpacity
         } : null
       };
       const payload = JSON.stringify(values);
@@ -259,8 +275,14 @@
       <div class={['preview', { split: layout !== 'center' }]} aria-label="Vertical layout preview">
         <span>9:16</span>
         {#if layout !== 'center'}<span class="facecam">Facecam · {layout === 'split-left' ? 'left' : 'right'}</span>{/if}
+        {#if title.text.trim()}
+          <span class="title-preview" style:top={`${titleTop[title.position]}%`}
+            style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>{title.text}</span>
+        {/if}
         {#if captionMode !== 'off'}
-          <span class="sample" style:color={color} style:font-family={previewFont || 'sans-serif'} style:font-size={`${size / 7}px`}>Caption preview</span>
+          <span class="sample" style:color={color} style:font-family={previewFont || 'sans-serif'} style:font-size={`${size / 7}px`}
+            style:top={`${subtitleY[subtitlePosition] * 100}%`}
+            style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>Caption preview</span>
         {/if}
       </div>
       <div class="stack">
@@ -281,6 +303,26 @@
       </div>
     </div>
     <details class="disclosure">
+      <summary>Title overlay</summary>
+      <div class="subtitle-fields">
+        <label class="field full-width"><span>Title text</span>
+          <input type="text" maxlength="120" placeholder="e.g. The moment everything changed" bind:value={title.text} disabled={!!busy} />
+        </label>
+        <label class="field"><span id="generator-title-position-label">Title position</span>
+          <select aria-labelledby="generator-title-position-label" bind:value={title.position} disabled={!!busy}>
+            <option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option>
+          </select>
+        </label>
+        <label class="field"><span>Title background opacity ({title.background_opacity}%)</span>
+          <input type="range" min="0" max="100" bind:value={title.background_opacity} disabled={!!busy} />
+        </label>
+        <div class="actions">
+          <button class="button compact" type="button" disabled={!!busy}
+            onclick={() => { title.position = 'center'; title.background_opacity = 60; }}>Use center strip</button>
+        </div>
+      </div>
+    </details>
+    <details class="disclosure">
       <summary>Subtitle styling</summary>
       <div class="subtitle-fields">
         {#if !asrAvailable}<p class="field-help">Configure local Whisper for automatic subtitles, or import a transcript.</p>{/if}
@@ -299,6 +341,14 @@
             <option value="word-reveal">Word reveal</option>
             <option value="highlight-box">Highlight box</option>
           </select>
+        </label>
+        <label class="field"><span id="generator-subtitle-position-label">Subtitle position</span>
+          <select aria-labelledby="generator-subtitle-position-label" bind:value={subtitlePosition} disabled={!!busy}>
+            <option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option>
+          </select>
+        </label>
+        <label class="field"><span>Subtitle background opacity ({subtitleOpacity}%)</span>
+          <input type="range" min="0" max="100" bind:value={subtitleOpacity} disabled={!!busy} />
         </label>
         <div class="actions">
           <label class="field"><span>Text color</span><input type="color" bind:value={color} disabled={!!busy} /></label>
@@ -356,12 +406,19 @@
   }
   .preview.split { align-content: start; padding-top: .35rem; }
   .facecam { position: absolute; bottom: 0; height: 25%; width: 100%; display: grid; place-items: center; background: #303246; font-size: .55rem; text-align: center; }
-  .sample { position: absolute; left: .15rem; right: .15rem; bottom: 18%; line-height: 1.05; font-weight: 700; text-align: center; text-shadow: 0 1px 3px #000; }
+  .title-preview, .sample {
+    position: absolute; inset-inline: 0; font-weight: 700; text-align: center; line-height: 1.05;
+  }
+  .title-preview {
+    display: grid; align-items: center; height: 11%; padding-inline: .15rem; overflow: hidden; font-size: .55rem;
+    overflow-wrap: anywhere;
+  }
+  .sample { transform: translateY(-50%); padding: .12rem .15rem; text-shadow: 0 1px 3px #000; }
   .disclosure { min-width: 0; font-size: .85rem; }
   .disclosure summary { cursor: pointer; padding-block: .3rem; font-weight: 620; }
   .disclosure form, .subtitle-fields { margin-top: .55rem; }
   .subtitle-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
-  .subtitle-fields > p, .subtitle-fields > .actions, .subtitle-fields > .font-upload { grid-column: 1 / -1; }
+  .subtitle-fields > p, .subtitle-fields > .actions, .subtitle-fields > .font-upload, .subtitle-fields > .full-width { grid-column: 1 / -1; }
   .subtitle-fields > .actions { justify-content: start; }
   .attachment, .feedback, .generator-footer { grid-column: 1 / -1; }
   .attachment { padding: .55rem 1rem; border-top: 1px solid var(--border); }

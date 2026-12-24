@@ -32,7 +32,7 @@
     onChange({
       transcript_id: id, font_id: null, effect: 'word-highlight', fill: '#FFFFFF',
       active: '#F9DE68', stroke: '#101116', size: 56, y: .78,
-      max_words: 5, offset_ms: 0, overrides: {}
+      max_words: 5, offset_ms: 0, background_opacity: 0, overrides: {}
     });
   }
   async function refresh() {
@@ -124,6 +124,10 @@
     <div class="time-fields">
       <label class="field"><span>Font size</span><input type="number" min="16" max="144" value={style.size} onchange={(event) => patch({size:event.currentTarget.valueAsNumber})} /></label>
       <label class="field"><span>Vertical position</span><input type="number" min=".12" max=".88" step=".01" value={style.y} onchange={(event) => patch({y:event.currentTarget.valueAsNumber})} /></label>
+      <label class="field"><span>Subtitle background opacity ({style.background_opacity ?? 0}%)</span>
+        <input type="range" min="0" max="100" value={style.background_opacity ?? 0}
+          onchange={(event) => patch({background_opacity:event.currentTarget.valueAsNumber})} />
+      </label>
       <label class="field"><span>Caption color</span><input type="color" value={style.fill} onchange={(event) => patch({fill:event.currentTarget.value})} /></label>
       <label class="field"><span>Active word color</span><input type="color" value={style.active} onchange={(event) => patch({active:event.currentTarget.value})} /></label>
       <label class="field"><span>Offset (ms)</span><input type="number" min="-60000" max="60000" value={style.offset_ms} onchange={(event) => patch({offset_ms:event.currentTarget.valueAsNumber})} /></label>

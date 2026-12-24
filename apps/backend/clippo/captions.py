@@ -42,6 +42,7 @@ class CaptionStyle(BaseModel):
     active: HexColor = "#F9DE68"
     stroke: HexColor = "#101116"
     size: int = Field(default=56, ge=16, le=144)
+    background_opacity: int = Field(default=0, ge=0, le=100)
     y: float = Field(default=.78, ge=.12, le=.88)
     max_words: int = Field(default=5, ge=2, le=8)
     offset_ms: int = Field(default=0, ge=-60_000, le=60_000)
@@ -143,6 +144,10 @@ class Painter:
             total = sum(lengths) + (len(group) - 1) * self.gap
         x, y = (self.width - total) / 2, round(self.height * self.style.y)
         draw = ImageDraw.Draw(image)
+        if self.style.background_opacity:
+            alpha = round(self.style.background_opacity * 255 / 100)
+            padding = round(font.size * .8)
+            draw.rectangle((0, y - padding, self.width - 1, y + padding), fill=(0, 0, 0, alpha))
         effect = self.style.effect
         for i, (word, length) in enumerate(zip(group, lengths)):
             center = x + length / 2

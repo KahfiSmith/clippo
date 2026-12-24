@@ -24,7 +24,7 @@ Open <http://127.0.0.1:8765>. The launcher installs locked dependencies, applies
 
 1. In **New project**, select **YouTube link** and paste the video URL.
 2. Select **Find moments** to look for public Most Replayed markers. Open a suggested timestamp on YouTube, add your own start and end times, or import a timed transcript under **Transcript tools**.
-3. Choose the clips, a vertical layout, and optional subtitle styling. Use an imported transcript or select automatic subtitles if a local Whisper model is available.
+3. Choose the clips and a vertical layout. In **Title overlay**, add text, choose its position, and adjust the black background opacity. **Use center strip** selects a translucent bar across the middle of the video. In **Subtitle styling**, choose a position and background opacity for timed captions. Use an imported transcript or select automatic subtitles if a local Whisper model is available.
 4. Select **Generate clips**. If prompted, attach an authorized MP4 with matching content and timing. Once the preview is ready, select **Generate clips** again. Track rendering and download completed MP4s under **Exports**.
 
 Moment discovery uses timing metadata from the public watch page when available. Playback of the link takes place on YouTube. Rendering and automatic transcription use the attached local MP4. Your selections and settings stay in the current browser tab when you refresh or attach a file.

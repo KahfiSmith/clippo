@@ -37,6 +37,7 @@ class Layer(BaseModel):
     text: str = Field(default="", max_length=400)
     color: Color = "#FFFFFF"
     size: int = Field(default=42, ge=12, le=160)
+    background_opacity: int = Field(default=0, ge=0, le=100)
     asset_id: str | None = None
     start_ms: int = Field(default=0, ge=0)
     end_ms: int | None = Field(default=None, gt=0)
