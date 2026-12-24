@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { page } from '$app/state';
+  import { onMount, tick } from 'svelte';
   import { api, errorMessage, type ProjectDetail, type Transcript } from './api/client';
   import { jobLabel, timecode } from './format';
   import JobProgress from './JobProgress.svelte';
@@ -9,6 +10,7 @@
   let mode = $state<'youtube' | 'file'>('youtube');
   let url = $state('');
   let file = $state<File>();
+  let fileInput = $state<HTMLInputElement>();
   let project = $state<ProjectDetail>();
   let projectId = $state<string>();
   let workspaceKey = $state(0);
@@ -34,6 +36,7 @@
 
   onMount(() => {
     active = true;
+    if (page.url.searchParams.get('source') === 'local') changeMode('file');
     const timer = setInterval(async () => {
       if (busy || polling || (!pendingImport && !pendingExport)) return;
       polling = true;
@@ -57,6 +60,12 @@
     mode = next;
     file = undefined;
     resetSource();
+  }
+
+  async function openSubtitleSettings() {
+    changeMode('file');
+    await tick();
+    fileInput?.focus();
   }
 
   function changeUrl(value: string) {
@@ -138,7 +147,7 @@
       <form class="actions file-form" onsubmit={upload}>
         <label class="field">
           <span>Video file</span>
-          <input type="file" accept=".mp4,video/mp4" disabled={busy || pendingImport}
+          <input type="file" accept=".mp4,video/mp4" bind:this={fileInput} disabled={busy || pendingImport}
             onchange={(event) => {
               const next = event.currentTarget.files?.[0];
               if (next && next !== file && projectId && source?.job?.state !== 'failed') resetSource();
@@ -163,7 +172,8 @@
       sourceId={source?.id} watchUrl={source?.youtube?.watch_url} localMode={mode === 'file'} workspace
       mediaReady={!!source?.proxy_id} mediaDuration={source?.metadata?.duration_ms ?? 0}
       hasAudio={source?.metadata?.has_audio ?? false} sourcePending={mode === 'file' && (busy || pendingImport)}
-      transcript={imported} prepareReference={mode === 'youtube' ? prepareReference : undefined} onGenerated={refresh}
+      transcript={imported} prepareReference={mode === 'youtube' ? prepareReference : undefined}
+      onChooseLocal={openSubtitleSettings} onGenerated={refresh}
     />
   {/key}
 

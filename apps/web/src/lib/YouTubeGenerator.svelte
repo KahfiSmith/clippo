@@ -25,7 +25,7 @@
 
   let {
     sourceId, watchUrl, mediaReady, mediaDuration, hasAudio, transcript,
-    localMode = false, workspace = false, sourcePending = false, prepareReference, onGenerated
+    localMode = false, workspace = false, sourcePending = false, prepareReference, onChooseLocal, onGenerated
   }: {
     sourceId?: string;
     watchUrl?: string;
@@ -37,6 +37,7 @@
     workspace?: boolean;
     sourcePending?: boolean;
     prepareReference?: () => Promise<string>;
+    onChooseLocal?: () => void;
     onGenerated: () => Promise<void>;
   } = $props();
 
@@ -415,6 +416,16 @@
       <p class="muted">YouTube timing data could not be reached. Try again, add a timestamp, or use Transcript tools below.</p>
     {/if}
     {#if settingsVisible && moments.length}{@render momentList()}{/if}
+    {#if !settingsVisible}
+      <div class="subtitle-entry">
+        <span class="field-help">Style captions and transcribe audio from a local MP4.</span>
+        {#if onChooseLocal}
+          <button type="button" class="button compact" disabled={!!busy} onclick={onChooseLocal}>Font &amp; auto subtitles</button>
+        {:else}
+          <a class="button compact" href="/?source=local">Font &amp; auto subtitles</a>
+        {/if}
+      </div>
+    {/if}
     {#if !localMode && searchMode === 'heatmap'}
       <details class="disclosure">
         <summary>Add timestamp</summary>
@@ -603,6 +614,7 @@
   .moment-actions .scan-mode select { width: 100%; }
   .pane { min-width: 0; padding: 1rem; gap: .7rem; }
   .settings-pane { border-left: 1px solid var(--border); }
+  .subtitle-entry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .45rem .8rem; padding-top: .55rem; border-top: 1px solid var(--border); }
   .moment-pane p { font-size: .88rem; }
   .moment-list { list-style: none; margin: 0; padding: 0; max-height: 13rem; overflow: auto; scrollbar-width: thin; scrollbar-color: #55586a transparent; scrollbar-gutter: stable; }
   .moment { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .42rem .4rem .42rem 0; border-top: 1px solid var(--border); }
