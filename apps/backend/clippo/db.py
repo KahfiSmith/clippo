@@ -90,6 +90,8 @@ class Export(Base):
     revision: Mapped[int]
     start_ms: Mapped[int]
     end_ms: Mapped[int]
+    document: Mapped[dict | None] = mapped_column(JSON)
+    resolution: Mapped[int] = mapped_column(default=720, server_default="720")
     created_at: Mapped[str] = mapped_column(default=timestamp)
 
 
