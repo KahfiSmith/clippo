@@ -44,7 +44,7 @@
       <span>YouTube URL</span>
       <input type="url" bind:value={url} placeholder="https://www.youtube.com/watch?v=…" required maxlength="500" disabled={busy} />
     </label>
-    <p class="field-help">Import a timed transcript after creating the project to find moments you can open on YouTube.</p>
+    <p class="field-help">Find moments and share timestamp links to the original video.</p>
   {/if}
   <label class="field">
     <span>{isYouTube ? 'Project name (optional)' : 'Project name'}</span>

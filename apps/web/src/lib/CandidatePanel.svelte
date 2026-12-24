@@ -133,7 +133,7 @@
             <a class="button" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer">Open on YouTube</a>
           {/if}
           {#if onChoose}
-            <button class="button" onclick={() => onChoose?.(item.start_ms, item.end_ms)}>Use in generator</button>
+            <button class="button" onclick={() => onChoose?.(item.start_ms, item.end_ms)}>{mediaReady ? 'Use in generator' : 'Add to moments'}</button>
           {/if}
           {#if item.clip_id}
             <a class="button" href="/editor/{item.clip_id}">Open editor</a>
