@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { api, errorMessage, type Clip, type ProjectDetail, type Trim } from '#lib/api/client.ts';
   import { jobLabel, timecode } from '#lib/format.ts';
+  import JobProgress from '#lib/JobProgress.svelte';
   import BatchPanel from '#lib/BatchPanel.svelte';
   import CandidatePanel from '#lib/CandidatePanel.svelte';
   import TranscriptPanel from '#lib/TranscriptPanel.svelte';
@@ -225,6 +226,7 @@
       <span class="spinner" aria-hidden="true"></span>
       <h2>{jobLabel(project.source.job)}</h2>
       <p class="muted">{project.source.name}</p>
+      <JobProgress job={project.source.job} label="Proxy encoding progress" />
     </section>
   {:else}
     <div class="editor-grid">
@@ -293,7 +295,7 @@
             {#each project.exports as item (item.id)}
               <li>
                 <div><strong>{item.name}</strong><small class="muted">Revision {item.revision}</small>{#if item.job.error}<small class="export-error">{item.job.error}</small>{/if}</div>
-                <span class="job-state" aria-live="polite">{jobLabel(item.job)}</span>
+                <div class="job-state" aria-live="polite">{jobLabel(item.job)}<JobProgress job={item.job} label={`Export progress for ${item.name}`} /></div>
                 {#if item.asset_id}<a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>{/if}
               </li>
             {/each}

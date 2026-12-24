@@ -17,11 +17,17 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from .contracts import ExportView, JobView
-from .db import Asset, Export, Job
+from .db import Asset, Export, Job, Source
 from .storage import DISK_RESERVE, MAX_UPLOAD, StorageError
+from .worker_health import worker_status
 
 ACTIVE = ("queued", "running", "cancel_requested")
 CLEANUP_AGE = 300
+
+
+class WorkerStatus(BaseModel):
+    online: bool
+    last_seen: int | None
 
 
 class CleanupItem(BaseModel):
@@ -45,17 +51,20 @@ def cleanup_items(db, settings):
     items = []
     if not active:
         registered = set(db.scalars(select(Asset.id)))
+        source_ids = set(db.scalars(select(Source.id)))
         cutoff = time.time() - CLEANUP_AGE
-        for directory in ("temp", "proxies", "exports"):
+        directories = {"temp": ".mp4", "proxies": ".mp4", "exports": ".mp4",
+                       "sources": ".upload", "thumbnails": ".jpg"}
+        for directory, suffix in directories.items():
             folder = settings.root / directory
             if folder.is_symlink():
                 continue
-            for candidate in folder.glob("*.mp4"):
+            for candidate in folder.glob(f"*{suffix}"):
                 try:
                     id = str(UUID(candidate.stem))
-                    if candidate.stem != id or id in registered:
+                    if candidate.stem != id or id in registered or (directory == "sources" and id in source_ids):
                         continue
-                    path = settings.media_path(directory, id)
+                    path = settings.media_path(directory, id, suffix)
                     stat = path.stat()
                     if path.is_file() and stat.st_mtime < cutoff:
                         items.append(CleanupItem(path=f"{directory}/{candidate.name}", bytes=stat.st_size))
@@ -122,6 +131,7 @@ def register(api, engine, settings):
             job.state = job.stage = "queued"
             job.error = job.lease_token = job.lease_until = None
             job.attempts = 0
+            job.progress_percent = None
             return JobView.model_validate(job)
 
     @api.get("/exports", response_model=list[ExportView])
@@ -130,6 +140,12 @@ def register(api, engine, settings):
             db.execute(text("BEGIN"))
             return [export_view(db, item) for item in db.scalars(
                 select(Export).order_by(Export.created_at.desc()).limit(100))]
+
+    @api.get("/worker/status", response_model=WorkerStatus)
+    def worker_presence():
+        with Session(engine) as db:
+            online, seen = worker_status(db)
+            return WorkerStatus(online=online, last_seen=seen)
 
     @api.get("/diagnostics")
     def diagnostics():
@@ -162,5 +178,5 @@ def register(api, engine, settings):
                 raise ApiError(409, "cleanup_changed", "Inspect the current cleanup preview and try again.")
             for item in preview.items:
                 relative = Path(item.path)
-                settings.media_path(relative.parent.name, relative.stem).unlink(missing_ok=True)
+                settings.media_path(relative.parent.name, relative.stem, relative.suffix).unlink(missing_ok=True)
             return preview

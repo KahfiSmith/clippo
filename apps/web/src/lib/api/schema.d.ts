@@ -297,6 +297,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/worker/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Worker Presence */
+        get: operations["worker_presence_api_v1_worker_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/diagnostics": {
         parameters: {
             query?: never;
@@ -1101,6 +1118,8 @@ export interface components {
             stage: string;
             /** Error */
             error: string | null;
+            /** Progress Percent */
+            progress_percent?: number | null;
         };
         /** Layer */
         Layer: {
@@ -1523,6 +1542,13 @@ export interface components {
              * @default false
              */
             joined: boolean;
+        };
+        /** WorkerStatus */
+        WorkerStatus: {
+            /** Online */
+            online: boolean;
+            /** Last Seen */
+            last_seen: number | null;
         };
     };
     responses: never;
@@ -2183,6 +2209,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    worker_presence_api_v1_worker_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerStatus"];
                 };
             };
         };

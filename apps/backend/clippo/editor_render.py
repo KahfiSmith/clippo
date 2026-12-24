@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .editor import ASPECTS, Document
-from .media import MP4_INPUT, run_media
+from .media import MP4_INPUT, run_encoder, run_media
 
 
 def rect(layer, width, height):
@@ -35,7 +35,7 @@ def graphics_file(file, layer, w, h, images):
 
 def render(
     source, output, heartbeat, start_ms, duration_ms, data, images,
-    caption_track=None, resolution=720, *, frame_ms=None,
+    caption_track=None, resolution=720, *, frame_ms=None, report=None,
 ):
     document = Document.model_validate(data)
     width, height = (round(side * resolution / 720 / 2) * 2 for side in ASPECTS[document.aspect])
@@ -92,9 +92,9 @@ def render(
             run_media([*composition, "-frames:v", "1", "-an", "-c:v", "png", "-threads:v", "1",
                        "-f", "image2", "-update", "1", str(output)], heartbeat, 15)
             return
-        run_media([
+        run_encoder([
             *composition, "-map", "0:a:0?", "-map_metadata", "-1", "-t", f"{duration_ms / 1000:.3f}",
             "-c:v", "libx264", "-threads:v", "2", "-preset", "veryfast", "-crf", "20",
             "-maxrate", "16M", "-bufsize", "32M", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output),
-        ], heartbeat, max(120, min(7200, duration_ms // 1000 * 8)))
+        ], heartbeat, max(120, min(7200, duration_ms // 1000 * 8)), output, duration_ms, report)

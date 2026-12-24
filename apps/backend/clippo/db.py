@@ -74,6 +74,7 @@ class Job(Base):
     state: Mapped[str] = mapped_column(default="queued")
     stage: Mapped[str] = mapped_column(default="queued")
     attempts: Mapped[int] = mapped_column(default=0)
+    progress_percent: Mapped[int | None]
     lease_token: Mapped[str | None]
     lease_until: Mapped[int | None]
     error: Mapped[str | None]
@@ -227,3 +228,10 @@ class TemplateVersion(Base):
     version: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
     layout: Mapped[dict] = mapped_column(JSON)
+
+
+class WorkerPresence(Base):
+    __tablename__ = "worker_presence"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    seen_at: Mapped[int]

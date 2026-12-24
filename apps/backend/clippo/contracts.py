@@ -51,6 +51,7 @@ class JobView(BaseModel):
     state: Literal["queued", "running", "succeeded", "failed", "cancel_requested", "cancelled"]
     stage: str
     error: str | None
+    progress_percent: int | None = None
 
 
 class SourceView(BaseModel):

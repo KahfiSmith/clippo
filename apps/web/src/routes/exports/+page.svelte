@@ -1,4 +1,5 @@
 <script lang="ts">
+  import JobProgress from '#lib/JobProgress.svelte';
   import { onMount } from 'svelte';
   import { api, errorMessage, request, send, type Job } from '#lib/api/client.ts';
   import { jobLabel } from '#lib/format.ts';
@@ -39,6 +40,7 @@
       <div class="section-header">
         <div><strong>{item.name}</strong><small>Revision {item.revision} · {jobLabel(item.job)}</small>
           {#if item.job.error}<small class="export-error">{item.job.error}</small>{/if}
+          <JobProgress job={item.job} label={`Export progress for ${item.name}`} />
         </div>
         <div class="actions">
           {#if item.asset_id}<a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>{/if}
@@ -57,7 +59,7 @@
     <h2>Other processing jobs</h2>
     {#each other as job (job.id)}
       <div class="section-header">
-        <div><span>{jobLabel(job)}</span>{#if job.error}<small>{job.error}</small>{/if}</div>
+        <div><span>{jobLabel(job)}</span>{#if job.error}<small>{job.error}</small>{/if}<JobProgress {job} label="Processing progress" /></div>
         {#if ['queued','running'].includes(job.state)}
           <button class="button compact" disabled={!!busy} onclick={() => act(job.id, 'cancel')}>Cancel job</button>
         {:else if job.state === 'failed'}

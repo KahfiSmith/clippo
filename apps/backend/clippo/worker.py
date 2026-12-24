@@ -17,6 +17,7 @@ from .contracts import MediaFacts
 from .db import Asset, Export, Job, Source, new_id, open_engine
 from .media import MediaError, probe, transcode, validate_output
 from .storage import Settings, StorageError
+from .worker_health import mark_present
 
 LEASE_SECONDS = 30
 MAX_ATTEMPTS = 2
@@ -50,6 +51,8 @@ def claim_job(engine: Engine) -> Claim | None:
             job.stage = job.state
             job.error = "Processing was interrupted twice." if job.state == "failed" else None
             job.lease_token = job.lease_until = None
+            if job.state == "queued":
+                job.progress_percent = None
         db.flush()
         if db.scalar(select(Job.id).where(Job.state.in_(("running", "cancel_requested"))).limit(1)):
             return None
@@ -73,6 +76,7 @@ def update_lease(engine: Engine, claim: Claim, **values) -> None:
         if result.rowcount != 1:
             require_lease(db, claim)
             raise LeaseLost
+        mark_present(db)
 
 
 def require_lease(db: Session, claim: Claim) -> Job:
@@ -121,6 +125,9 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
     def heartbeat() -> None:
         update_lease(engine, claim)
 
+    def report(percent: int) -> None:
+        update_lease(engine, claim, progress_percent=percent)
+
     try:
         with Session(engine) as db:
             source = db.get(Source, claim.source_id)
@@ -156,7 +163,7 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                 raise MediaError("The original video was changed. Reimport it in a new project.")
         # The encoder limits output bitrate. Reserve space for that bound plus headroom.
         settings.require_space(duration_ms * (300 if importing else 2100) + 8 * 1024**2)
-        update_lease(engine, claim, stage="creating_proxy" if importing else "encoding")
+        update_lease(engine, claim, stage="creating_proxy" if importing else "encoding", progress_percent=0)
         if document:
             from .editor_render import render
             paths = {}
@@ -174,9 +181,9 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                     painter = Painter(caption_words, style, width, height, paths.get(style.font_id))
                     return atlas(painter, duration_ms, directory, heartbeat)
 
-            render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths, track, resolution)
+            render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths, track, resolution, report=report)
         else:
-            transcode(source_path, stage, heartbeat, duration_ms, start_ms=start_ms, proxy=importing)
+            transcode(source_path, stage, heartbeat, duration_ms, start_ms=start_ms, proxy=importing, report=report)
         update_lease(engine, claim, stage="verifying")
         validate_output(stage, heartbeat, facts, duration_ms)
         output_asset = Asset(id=claim.token, kind=directory, bytes=stage.stat().st_size)
@@ -200,6 +207,7 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
             stage.rename(final)
             moved = True
             job.state, job.stage = "succeeded", "ready"
+            job.progress_percent = 100
             job.lease_token = job.lease_until = None
         committed = True
     finally:
@@ -255,8 +263,13 @@ def main() -> None:
     settings = Settings.from_env()
     settings.prepare()
     engine = open_engine(settings)
+    next_heartbeat = 0.0
     try:
         while True:
+            if time.monotonic() >= next_heartbeat:
+                with Session(engine) as db, db.begin():
+                    mark_present(db)
+                next_heartbeat = time.monotonic() + 3
             if not work_once(engine, settings):
                 time.sleep(0.5)
     except KeyboardInterrupt:

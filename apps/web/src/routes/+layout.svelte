@@ -1,5 +1,6 @@
 <script lang="ts">
   import './app.css';
+  import WorkerIndicator from '#lib/WorkerIndicator.svelte';
   let { children } = $props();
 </script>
 
@@ -18,6 +19,7 @@
   </div>
 </header>
 <main class="app-main">
+  <WorkerIndicator />
   {@render children()}
 </main>
 

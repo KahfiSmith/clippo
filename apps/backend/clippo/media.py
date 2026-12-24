@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from fractions import Fraction
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .contracts import MediaFacts
 
@@ -20,7 +21,7 @@ class MediaError(Exception):
     pass
 
 
-def run_media(args: list[str], heartbeat: Callable[[], None], timeout: int) -> bytes:
+def run_media(args: list[str], heartbeat: Callable[[], None], timeout: int, *, interval: float = 4) -> bytes:
     deadline = time.monotonic() + timeout
     try:
         process = subprocess.Popen(
@@ -34,7 +35,7 @@ def run_media(args: list[str], heartbeat: Callable[[], None], timeout: int) -> b
             if remaining <= 0:
                 raise MediaError("Media processing exceeded the time limit.")
             try:
-                stdout, _ = process.communicate(timeout=min(4, remaining))
+                stdout, _ = process.communicate(timeout=min(interval, remaining))
                 break
             except subprocess.TimeoutExpired:
                 heartbeat()
@@ -85,6 +86,40 @@ def probe(path: Path, heartbeat: Callable[[], None]) -> MediaFacts:
                       has_audio=any(stream["codec_type"] == "audio" for stream in streams))
 
 
+def run_encoder(args, heartbeat, timeout, output, duration_ms, report=None):
+    if report is None:
+        run_media(args, heartbeat, timeout)
+        return
+
+    with TemporaryDirectory(prefix="progress-", dir=output.parent) as directory:
+        progress = Path(directory) / "ffmpeg.log"
+        offset = 0
+        last = 0
+
+        def poll():
+            nonlocal offset, last
+            percent = last
+            if progress.is_file():
+                with progress.open("rb") as stream:
+                    stream.seek(offset)
+                    for line in stream:
+                        if not line.endswith(b"\n"):
+                            break
+                        offset += len(line)
+                        key, _, value = line.strip().partition(b"=")
+                        if key == b"out_time_us" and value.isdigit():
+                            percent = max(percent, min(99, int(value) // (duration_ms * 10)))
+            if percent > last:
+                report(percent)
+                last = percent
+            else:
+                heartbeat()
+
+        run_media([args[0], "-progress", str(progress), "-stats_period", "0.5",
+                   "-nostats", *args[1:]], poll, timeout, interval=1)
+        poll()
+
+
 def transcode(
     source: Path,
     output: Path,
@@ -93,6 +128,7 @@ def transcode(
     *,
     start_ms: int = 0,
     proxy: bool = False,
+    report: Callable[[int], None] | None = None,
 ) -> None:
     width, height = (854, 480) if proxy else (1920, 1920)
     bound = (
@@ -101,7 +137,7 @@ def transcode(
     )
     seek = [] if proxy else ["-ss", f"{start_ms / 1000:.3f}"]
     cut = [] if proxy else ["-t", f"{duration_ms / 1000:.3f}"]
-    run_media([
+    run_encoder([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-n",
         "-filter_threads", "2", *seek, *MP4_INPUT, "-threads", "2", "-i", str(source),
         *cut, "-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1",
@@ -110,7 +146,7 @@ def transcode(
         "-crf", "25" if proxy else "20", "-maxrate", "2M" if proxy else "16M",
         "-bufsize", "4M" if proxy else "32M", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output),
-    ], heartbeat, max(120, min(7200, duration_ms // 1000 * 8)))
+    ], heartbeat, max(120, min(7200, duration_ms // 1000 * 8)), output, duration_ms, report)
 
 
 def validate_output(
