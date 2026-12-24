@@ -52,6 +52,17 @@ class Source(Base):
     metadata_json: Mapped[dict | None] = mapped_column(JSON)
 
 
+class YouTubeSource(Base):
+    __tablename__ = "youtube_sources"
+
+    source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"), primary_key=True)
+    video_id: Mapped[str]
+
+    @property
+    def watch_url(self) -> str:
+        return f"https://www.youtube.com/watch?v={self.video_id}"
+
+
 class Clip(Base):
     __tablename__ = "clips"
 

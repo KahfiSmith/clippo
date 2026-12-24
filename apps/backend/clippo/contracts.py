@@ -54,12 +54,19 @@ class JobView(BaseModel):
     progress_percent: int | None = None
 
 
+class YouTubeSourceView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    watch_url: str
+
+
 class SourceView(BaseModel):
     id: str
     name: str
     metadata: MediaFacts | None
     proxy_id: str | None
-    job: JobView
+    job: JobView | None
+    youtube: YouTubeSourceView | None
 
 
 class ExportInput(BaseModel):

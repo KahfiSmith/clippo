@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .contracts import JobView
 from .db import Analysis, Candidate, Job, Source, Transcript, TranscriptSegment, TranscriptWord
 from .ranking import VERSION, Cue, Token, rank
+from .youtube_projects import transcript_duration
 
 
 class RankingConfig(BaseModel):
@@ -68,14 +69,14 @@ def view(db, run):
 
 
 def register(api: APIRouter, engine):
-    from .api import ApiError, ready_source_duration, required
+    from .api import ApiError, required
 
     @api.post("/sources/{source_id}/analyses", response_model=AnalysisView, status_code=202)
     def enqueue_analysis(source_id: str, values: AnalysisInput,
                          idempotency_key: str | None = Header(default=None, min_length=1, max_length=120)):
         with Session(engine) as db, db.begin():
             db.execute(text("BEGIN IMMEDIATE"))
-            ready_source_duration(required(db, Source, source_id))
+            transcript_duration(db, required(db, Source, source_id))
             transcript = required(db, Transcript, values.transcript_id)
             if transcript.source_id != source_id:
                 raise ApiError(422, "transcript_source", "Select a transcript imported for this source.")
@@ -125,9 +126,9 @@ def process(engine, claim, update_lease, require_lease):
     update_lease(engine, claim, stage="reading_transcript")
     with Session(engine) as db:
         run = db.scalars(select(Analysis).filter_by(job_id=claim.job_id)).one()
-        duration = db.get(Source, run.source_id).metadata_json["duration_ms"]
         cues = [Cue(row.start_ms, row.end_ms, row.text) for row in db.scalars(
             select(TranscriptSegment).filter_by(transcript_id=run.transcript_id).order_by(TranscriptSegment.ordinal))]
+        duration = transcript_duration(db, db.get(Source, run.source_id), cue_end=max(cue.end for cue in cues))
         tokens = [Token(row.start_ms, row.end_ms, row.text, row.quality == "estimated") for row in db.scalars(
             select(TranscriptWord).join(TranscriptSegment).where(TranscriptSegment.transcript_id == run.transcript_id)
             .order_by(TranscriptSegment.ordinal, TranscriptWord.ordinal))]

@@ -7,7 +7,8 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .analysis import CandidateView
-from .db import Analysis, Candidate, Clip
+from .contracts import TrimInput
+from .db import Analysis, Candidate, Clip, Source, YouTubeSource
 
 
 class ReviewInput(BaseModel):
@@ -15,7 +16,7 @@ class ReviewInput(BaseModel):
 
 
 def register(api, engine):
-    from .api import ApiError, required
+    from .api import ApiError, check_trim, required
 
     @api.patch("/candidates/{id}", response_model=CandidateView)
     def review_candidate(id: str, values: ReviewInput):
@@ -25,8 +26,12 @@ def register(api, engine):
             if values.action == "accept":
                 if not item.clip_id:
                     run = required(db, Analysis, item.analysis_id)
-                    clip = Clip(source_id=run.source_id, name=f"Suggested clip {item.rank}",
-                                start_ms=item.start_ms, end_ms=item.end_ms)
+                    source = required(db, Source, run.source_id)
+                    if not source.proxy_id and db.get(YouTubeSource, source.id):
+                        raise ApiError(409, "source_not_ready", "Attach a matching video before accepting a clip.")
+                    trim = TrimInput(name=f"Suggested clip {item.rank}", start_ms=item.start_ms, end_ms=item.end_ms)
+                    check_trim(source, trim)
+                    clip = Clip(source_id=source.id, **trim.model_dump())
                     db.add(clip)
                     db.flush()
                     item.clip_id = clip.id

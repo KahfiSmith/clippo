@@ -18,6 +18,7 @@ from .db import Asset, Export, Job, Source, new_id, open_engine
 from .media import MediaError, probe, transcode, validate_output
 from .storage import Settings, StorageError
 from .worker_health import mark_present
+from .youtube_projects import check_attached_duration
 
 LEASE_SECONDS = 30
 MAX_ATTEMPTS = 2
@@ -156,6 +157,8 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
             update_lease(engine, claim, stage="probing")
             facts = probe(source_path, heartbeat)
             duration_ms = facts.duration_ms
+            with Session(engine) as db:
+                check_attached_duration(db, claim.source_id, duration_ms)
             digest = file_hash(source_path, heartbeat)
         else:
             update_lease(engine, claim, stage="checking_source")
@@ -193,6 +196,7 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
             job = require_lease(db, claim)
             db.add(output_asset)
             if importing:
+                check_attached_duration(db, claim.source_id, duration_ms)
                 db.add(Asset(id=claim.source_id, kind="sources", bytes=source_path.stat().st_size,
                              sha256=digest))
                 db.flush()

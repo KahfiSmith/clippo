@@ -25,13 +25,14 @@ from starlette.requests import ClientDisconnect
 from . import contracts as c
 from .db import (
     Asset, Clip, Export, Job, Project, Source, Transcript, TranscriptSegment,
-    TranscriptWord, new_id, open_engine,
+    TranscriptWord, YouTubeSource, new_id, open_engine,
 )
 from .editor import snapshot
 from .project_admin import live_project
 from .storage import MAX_UPLOAD, Settings, StorageError
 from .transcript_store import save_version
 from .transcripts import MAX_SEGMENTS, MAX_TRANSCRIPT_BYTES, TranscriptError, TranscriptFormat, parse_transcript
+from .youtube_projects import transcript_duration
 
 BINARY_UPLOAD = {"requestBody": {"required": True, "content": {
     "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
@@ -117,16 +118,19 @@ def current_source(db: Session, project_id: str) -> Source | None:
     )
 
 
-def source_job(db: Session, source_id: str) -> Job:
+def source_job(db: Session, source_id: str) -> Job | None:
     return db.scalars(
         select(Job).where(Job.source_id == source_id, Job.kind == "import")
-    ).one()
+    ).one_or_none()
 
 
 def source_view(db: Session, source: Source) -> c.SourceView:
+    job = source_job(db, source.id)
+    youtube = db.get(YouTubeSource, source.id)
     return c.SourceView(
         id=source.id, name=source.name, metadata=source.metadata_json,
-        proxy_id=source.proxy_id, job=c.JobView.model_validate(source_job(db, source.id)),
+        proxy_id=source.proxy_id, job=c.JobView.model_validate(job) if job else None,
+        youtube=c.YouTubeSourceView.model_validate(youtube) if youtube else None,
     )
 
 
@@ -224,6 +228,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             db.flush()
             return c.ProjectSummary.model_validate(project)
 
+    from . import youtube_projects
+    youtube_projects.register(api, engine)
+
     @api.get("/projects/{project_id}", response_model=c.ProjectView)
     def project_detail(project_id: str):
         with Session(engine) as db:
@@ -246,32 +253,64 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 exports=[export_view(db, item) for item in exports],
             )
 
-    def check_import_slot(db: Session, project_id: str) -> None:
+    def check_import_slot(db: Session, project_id: str, matched_reference: bool) -> Source | None:
         live_project(db, project_id)
         previous = current_source(db, project_id)
-        if previous is not None and source_job(db, previous.id).state != "failed":
+        if previous is None:
+            return None
+        job = source_job(db, previous.id)
+        reference = db.get(YouTubeSource, previous.id)
+        if reference and not previous.proxy_id and (job is None or job.state in {"failed", "cancelled"}):
+            if not matched_reference:
+                raise ApiError(422, "confirm_reference", "Confirm this is an authorized copy of the same video.")
+            return previous
+        if reference or (job and job.state != "failed"):
             raise ApiError(409, "source_exists", "This project already has a source video.")
+        return None
 
-    def commit_upload(project_id: str, source_id: str, name: str, stage: Path) -> c.ImportReceipt:
-        final = settings.media_path("sources", source_id, ".upload")
+    def commit_upload(
+        project_id: str, source_id: str, name: str, stage: Path, matched_reference: bool,
+    ) -> c.ImportReceipt:
+        backup = stage.with_suffix(".previous")
+        final = None
         published = False
-        try:
-            with Session(engine) as db, db.begin():
+        with Session(engine) as db:
+            try:
                 db.execute(text("BEGIN IMMEDIATE"))
-                check_import_slot(db, project_id)
-                db.add(Source(id=source_id, project_id=project_id, name=name))
+                previous = check_import_slot(db, project_id, matched_reference)
+                if previous is None:
+                    db.add(Source(id=source_id, project_id=project_id, name=name))
+                    db.flush()
+                else:
+                    source_id = previous.id
+                    previous.name = name
+                job = source_job(db, source_id)
+                if job is None:
+                    job = Job(source_id=source_id, kind="import")
+                    db.add(job)
+                else:
+                    job.state = job.stage = "queued"
+                    job.error = job.lease_token = job.lease_until = job.progress_percent = None
+                    job.attempts = 0
                 db.flush()
-                job = Job(source_id=source_id, kind="import")
-                db.add(job)
-                db.flush()
-                stage.rename(final)
+                final = settings.media_path("sources", source_id, ".upload")
+                if final.exists():
+                    backup.hardlink_to(final)
+                stage.replace(final)
                 published = True
                 receipt = c.ImportReceipt(source_id=source_id, job_id=job.id)
-            return receipt
-        except Exception:
-            if published:
-                final.unlink(missing_ok=True)
-            raise
+                db.commit()
+            except Exception:
+                if published:
+                    if backup.exists():
+                        backup.replace(final)
+                    else:
+                        final.unlink(missing_ok=True)
+                else:
+                    backup.unlink(missing_ok=True)
+                raise
+        backup.unlink(missing_ok=True)
+        return receipt
 
     @api.post("/projects/{project_id}/sources/upload", status_code=202, response_model=c.ImportReceipt,
               openapi_extra=BINARY_UPLOAD)
@@ -279,12 +318,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         project_id: str,
         request: Request,
         filename: Annotated[str, Query(min_length=1, max_length=255)],
+        matched_reference: bool = False,
     ):
         if not filename.strip() or any(ord(char) < 32 for char in filename):
             raise ApiError(422, "invalid_filename", "Choose a video with a valid filename.")
         limit = binary_upload_length(request, MAX_UPLOAD, "video", "8 GiB")
         with Session(engine) as db:
-            check_import_slot(db, project_id)
+            check_import_slot(db, project_id, matched_reference)
         settings.require_space(limit)
         source_id = new_id()
         stage = settings.media_path("temp", source_id, ".upload")
@@ -292,7 +332,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with await anyio.open_file(stage, "xb") as output:
                 async for block in binary_upload_blocks(request, limit):
                     await output.write(block)
-            return await run_in_threadpool(commit_upload, project_id, source_id, filename.strip(), stage)
+            return await run_in_threadpool(
+                commit_upload, project_id, source_id, filename.strip(), stage, matched_reference,
+            )
         except OSError as exc:
             if exc.errno == errno.ENOSPC:
                 raise StorageError("Free up disk space in Clippo storage and try again.") from exc
@@ -318,7 +360,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             with Session(engine) as db, db.begin():
                 db.execute(text("BEGIN IMMEDIATE"))
-                if ready_source_duration(required(db, Source, source_id)) != duration:
+                if transcript_duration(db, required(db, Source, source_id)) != duration:
                     raise ApiError(409, "source_changed", "Reload the source before importing the transcript.")
                 item, created = save_version(db, source_id, filename, format_, digest, language, parsed)
                 return transcript_view(item), created
@@ -342,7 +384,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(422, "invalid_filename", "Choose a transcript with a valid filename.")
         size = binary_upload_length(request, MAX_TRANSCRIPT_BYTES, "transcript", "2 MiB")
         with Session(engine) as db:
-            duration = ready_source_duration(required(db, Source, source_id))
+            duration = transcript_duration(db, required(db, Source, source_id))
         payload = bytearray()
         async for block in binary_upload_blocks(request, size):
             payload.extend(block)
