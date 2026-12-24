@@ -12,21 +12,13 @@ Install Python 3.12 or newer with [uv](https://docs.astral.sh/uv/), Node.js 22.1
 
 Open <http://127.0.0.1:8765>. The launcher installs locked dependencies, applies migrations, and starts the loopback API and media worker. Use `./scripts/dev.sh` for the Vite development server. Set `CLIPPO_STORAGE` to choose a different local data directory.
 
-## First test
+## Use the Clipper workspace
 
-1. Create a project and import an authorized MP4.
-2. Import an SRT, WebVTT, or Clippo JSON transcript. Open **Suggested clips**, choose the transcript, and select **Find clips**.
-3. Play and accept candidates. Open a saved clip's editor to drag trim handles and layers, set framing, and choose a caption effect.
-4. Save a reusable template from the editor. Select multiple clips on the project page, preview and apply the template, then select **Export selected**.
-5. Open **Exports** to track jobs and download completed files.
+The home page starts in **YouTube link** mode. Paste a link, choose a ratio, and find Most Replayed moments. Ratio sets the on-page framing guide. Clip length, padding, and the maximum number of moments control the search. Choose **Custom start/end** for a manual timestamp. Use **Watch** to open the original YouTube video or **Copy** to share a timestamp link.
 
-## Review a YouTube link
+Switch to **Local MP4** to import a recording and make a clip. Enter its start and end times in seconds, optionally add padding, and select **Add moment**. Set the output ratio, crop, title and subtitle settings, then choose **Generate clips**. The workspace shows export progress and lets you play or download the render. A configured local Whisper model can produce automatic subtitles, and timed transcripts can be imported under **Transcript tools**.
 
-1. In **New project**, select **YouTube link** and paste the video URL.
-2. Select **Find moments** to look for public Most Replayed markers. You can also enter your own start and end times or import a timed transcript under **Transcript tools**.
-3. Use **Watch** to open a moment on YouTube and **Copy** to share its timestamp link.
-
-Choose **Local MP4** when you want to edit and export a recording. A YouTube project that already has an authorized local source shows **Generate clips** when its preview is ready. Its clip settings include vertical layouts, a title strip, and optional timed subtitles. Track exports and download completed MP4s under **Exports**.
+Clippo names new records from the video ID or local filename. Open **Projects** to revisit or rename them.
 
 ## Optional providers
 

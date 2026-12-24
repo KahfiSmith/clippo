@@ -73,7 +73,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/sources/{source_id}/youtube/generate": {
+    "/api/v1/sources/{source_id}/generate": {
         parameters: {
             query?: never;
             header?: never;
@@ -83,7 +83,24 @@ export interface paths {
         get?: never;
         put?: never;
         /** Generate */
-        post: operations["generate_api_v1_sources__source_id__youtube_generate_post"];
+        post: operations["generate_api_v1_sources__source_id__generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/youtube/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Youtube */
+        post: operations["generate_youtube_api_v1_sources__source_id__youtube_generate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -979,6 +996,8 @@ export interface components {
              * @default #101116
              */
             stroke: string;
+            /** Stroke Width */
+            stroke_width?: number | null;
             /**
              * Size
              * @default 56
@@ -1164,6 +1183,12 @@ export interface components {
              * @enum {string}
              */
             layout: "center" | "split-left" | "split-right";
+            /**
+             * Aspect
+             * @default 9:16
+             * @enum {string}
+             */
+            aspect: "9:16" | "16:9" | "1:1" | "4:5";
             captions?: components["schemas"]["CaptionStyle"] | null;
             title_overlay?: components["schemas"]["TitleOverlay"] | null;
         };
@@ -1807,6 +1832,8 @@ export interface operations {
         parameters: {
             query?: {
                 seconds?: number;
+                padding?: number;
+                limit?: number;
             };
             header?: never;
             path: {
@@ -1836,7 +1863,42 @@ export interface operations {
             };
         };
     };
-    generate_api_v1_sources__source_id__youtube_generate_post: {
+    generate_api_v1_sources__source_id__generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_youtube_api_v1_sources__source_id__youtube_generate_post: {
         parameters: {
             query?: never;
             header?: never;

@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from .contracts import ProjectInput, ProjectSummary
 from .db import (
-    Analysis, Asset, Candidate, Clip, EditorRevision, Export, Job, Project, Source,
-    Transcript, TranscriptSegment, TranscriptWord, YouTubeGeneration, YouTubeSource, timestamp,
+    Analysis, Asset, Candidate, Clip, ClipGeneration, EditorRevision, Export, Job, Project, Source,
+    Transcript, TranscriptSegment, TranscriptWord, YouTubeSource, timestamp,
 )
 from .storage import StorageError
 
@@ -70,7 +70,7 @@ def remove_rows(db, sources):
         delete(TranscriptSegment).where(TranscriptSegment.transcript_id.in_(transcripts)),
         delete(Transcript).where(Transcript.source_id.in_(source_ids)),
         delete(Job).where(Job.source_id.in_(source_ids)),
-        delete(YouTubeGeneration).where(YouTubeGeneration.source_id.in_(source_ids)),
+        delete(ClipGeneration).where(ClipGeneration.source_id.in_(source_ids)),
         delete(YouTubeSource).where(YouTubeSource.source_id.in_(source_ids)),
         delete(Source).where(Source.id.in_(source_ids)),
         delete(Asset).where(Asset.id.in_(asset_ids)),

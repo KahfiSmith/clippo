@@ -276,11 +276,10 @@ def test_packaged_browser_import_trim_export_and_restart(settings, fixture_video
         page.set_default_timeout(15_000)
         with packaged_app(tmp_path, port) as url:
             page.goto(url)
-            page.get_by_role("link", name="New project").click()
-            page.get_by_label("Project name").fill("Interview highlights")
-            page.get_by_role("button", name="Create project").click()
+            page.get_by_role("button", name="Local MP4").click()
             page.get_by_label("Video file").set_input_files(path)
             page.get_by_role("button", name="Import video").click()
+            page.get_by_role("link", name="Project details").click()
             expect(page.get_by_role("heading", name="Source preview")).to_be_visible()
             page.wait_for_function("document.querySelector('video').readyState >= 1")
 
@@ -309,7 +308,7 @@ def test_packaged_browser_import_trim_export_and_restart(settings, fixture_video
 
         with packaged_app(tmp_path, port):
             page.goto(project_url)
-            expect(page.get_by_role("heading", name="Interview highlights")).to_be_visible()
+            expect(page.get_by_role("heading", name=path.stem, exact=True)).to_be_visible()
             expect(page.get_by_label("Clip name")).to_have_value("First cut")
             expect(page.get_by_label("Start (s)")).to_have_value("1.04")
             expect(page.get_by_role("link", name="Download MP4")).to_be_visible()

@@ -41,6 +41,7 @@ class CaptionStyle(BaseModel):
     fill: HexColor = "#FFFFFF"
     active: HexColor = "#F9DE68"
     stroke: HexColor = "#101116"
+    stroke_width: int | None = Field(default=None, ge=0, le=12)
     size: int = Field(default=56, ge=16, le=144)
     background_opacity: int = Field(default=0, ge=0, le=100)
     y: float = Field(default=.78, ge=.12, le=.88)
@@ -149,6 +150,11 @@ class Painter:
             padding = round(font.size * .8)
             draw.rectangle((0, y - padding, self.width - 1, y + padding), fill=(0, 0, 0, alpha))
         effect = self.style.effect
+        stroke_width = self.style.stroke_width
+        if stroke_width is None:
+            stroke_width = max(1, font.size // 19)
+        else:
+            stroke_width = round(stroke_width * self.width / 720)
         for i, (word, length) in enumerate(zip(group, lengths)):
             center = x + length / 2
             x += length + self.gap
@@ -163,7 +169,7 @@ class Painter:
                 draw.rounded_rectangle((box[0] - 7, box[1] - 5, box[2] + 7, box[3] + 5),
                                        radius=6, fill=self.style.active)
             draw.text((center, y), word.text, font=active_font, anchor="mm", fill=color,
-                      stroke_width=max(1, font.size // 19), stroke_fill=self.style.stroke)
+                      stroke_width=stroke_width, stroke_fill=self.style.stroke)
         return image
 
 

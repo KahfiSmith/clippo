@@ -201,7 +201,7 @@
 
 <svelte:head><title>{project?.name ?? 'Project'} · Clippo</title></svelte:head>
 
-<a class="back-link" href="/">← Projects</a>
+<a class="back-link" href="/projects">← Projects</a>
 {#if loading}
   <p class="muted" role="status">Loading project…</p>
 {:else if !project}

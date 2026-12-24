@@ -128,7 +128,7 @@ def test_browser_delete_selected_trashed_projects(settings, tmp_path):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=chrome)
             page = browser.new_page()
-            page.goto(url)
+            page.goto(f"{url}/projects")
             page.get_by_role("button", name="Open Trash (3)").click()
             select_all = page.get_by_role("checkbox", name="Select all")
             select_all.check()

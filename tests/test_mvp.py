@@ -119,11 +119,10 @@ def test_browser_podcast_to_batch_export(settings, tmp_path):
         page.set_default_timeout(20_000)
         with packaged_app(tmp_path, port) as url:
             page.goto(url)
-            page.get_by_role("link", name="New project").click()
-            page.get_by_label("Project name").fill("Podcast MVP")
-            page.get_by_role("button", name="Create project").click()
+            page.get_by_role("button", name="Local MP4").click()
             page.get_by_label("Video file").set_input_files(source)
             page.get_by_role("button", name="Import video").click()
+            page.get_by_role("link", name="Project details").click()
             expect(page.get_by_role("heading", name="Source preview")).to_be_visible(timeout=20_000)
             project_url = page.url
             page.get_by_label("Transcript file").set_input_files({"name": "podcast.srt", "mimeType": "text/plain", "buffer": transcript})
@@ -222,7 +221,7 @@ def test_browser_podcast_to_batch_export(settings, tmp_path):
                 ffmpeg("-xerror", "-i", str(file), "-f", "null", "-")
         with packaged_app(tmp_path, port):
             page.goto(project_url)
-            expect(page.get_by_role("heading", name="Podcast MVP")).to_be_visible()
+            expect(page.get_by_role("heading", name="podcast", exact=True)).to_be_visible()
             expect(page.get_by_role("link", name="Download MP4")).to_have_count(2)
         browser.close()
 

@@ -93,7 +93,8 @@ def register(api, engine):
 
     @api.get("/providers/asr")
     def asr_status():
-        return {"available": model_directory() is not None}
+        directory = model_directory()
+        return {"available": directory is not None, "model": directory.name if directory else None}
 
     @api.post("/sources/{id}/transcribe", response_model=JobView, status_code=202)
     def enqueue_transcription(id: str):
