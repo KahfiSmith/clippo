@@ -96,6 +96,7 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
     final = settings.media_path(directory, claim.token)
     document = None
     library = {}
+    caption_words = []
     moved = False
     committed = False
 
@@ -114,7 +115,11 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                 document = item.document
                 if document:
                     from .editor import Document, assets_for
-                    library = assets_for(db, Document.model_validate(document))
+                    model = Document.model_validate(document)
+                    library = assets_for(db, model)
+                    if model.captions:
+                        from .captions import project_words
+                        caption_words = project_words(db, model.captions, source.id, item.start_ms, item.end_ms)
                 start_ms = item.start_ms
                 duration_ms = item.end_ms - item.start_ms
                 facts = MediaFacts.model_validate(source.metadata_json)
@@ -141,7 +146,16 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                 if not path.is_file() or file_hash(path, heartbeat) != asset.sha256:
                     raise MediaError("An editor asset is missing or has changed.")
                 paths[id] = path
-            render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths)
+            track = None
+            if document.get("captions"):
+                from .captions import CaptionStyle, Painter, atlas
+                style = CaptionStyle.model_validate(document["captions"])
+
+                def track(directory, width, height):
+                    painter = Painter(caption_words, style, width, height, paths.get(style.font_id))
+                    return atlas(painter, duration_ms, directory, heartbeat)
+
+            render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths, track)
         else:
             transcode(source_path, stage, heartbeat, duration_ms, start_ms=start_ms, proxy=importing)
         update_lease(engine, claim, stage="verifying")

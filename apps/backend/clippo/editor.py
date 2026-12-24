@@ -11,8 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from .captions import CaptionStyle
 from .contracts import ClipView, EditInput
-from .db import Clip, EditorRevision, LibraryAsset, Source, new_id
+from .db import Clip, EditorRevision, LibraryAsset, Source, Transcript, new_id
 
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 Aspect = Literal["9:16", "16:9", "1:1", "4:5"]
@@ -58,6 +59,7 @@ class Document(BaseModel):
     aspect: Aspect = "9:16"
     background: Color = "#000000"
     layers: list[Layer] = Field(min_length=1, max_length=12)
+    captions: CaptionStyle | None = None
 
     @model_validator(mode="after")
     def valid_layers(self):
@@ -106,11 +108,21 @@ def assets_for(db, document):
         if item is None or item.kind != "images":
             raise ValueError("One or more image assets are unavailable.")
         assets[id] = item
+    if document.captions and document.captions.font_id:
+        id = document.captions.font_id
+        font = db.get(LibraryAsset, id)
+        if font is None or font.kind != "fonts":
+            raise ValueError("The selected caption font is unavailable.")
+        assets[id] = font
     return assets
 
 
 def validate_document(db, clip, document, duration_ms):
     assets_for(db, document)
+    if document.captions:
+        transcript = db.get(Transcript, document.captions.transcript_id)
+        if transcript is None or transcript.source_id != clip.source_id:
+            raise ValueError("Select a caption transcript from the clip's source.")
     for layer in document.layers:
         if layer.kind == "video":
             continue
@@ -126,8 +138,16 @@ def register(api, engine, settings):
         source = required(db, Source, clip.source_id)
         duration = ready_source_duration(source)
         data = snapshot(db, clip)
+        if data is None:
+            from .review import accepted_transcript
+            preferred = accepted_transcript(db, clip.id)
+            document = default_document()
+            if preferred:
+                document.captions = CaptionStyle(transcript_id=preferred)
+        else:
+            document = data
         return EditorView(
-            **ClipView.model_validate(clip).model_dump(), document=data or default_document(),
+            **ClipView.model_validate(clip).model_dump(), document=document,
             source_id=source.id, project_id=source.project_id, proxy_id=source.proxy_id,
             source_duration_ms=duration, persisted=data is not None,
         )

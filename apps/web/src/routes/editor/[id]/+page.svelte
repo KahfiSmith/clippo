@@ -4,6 +4,7 @@
   import { beforeNavigate, goto } from '$app/navigation';
   import { api, errorMessage, request, send } from '$lib/api/client';
   import { timecode } from '$lib/format';
+  import CaptionControls from '$lib/CaptionControls.svelte';
   import type { components } from '$lib/api/schema';
 
   type Editor = components['schemas']['EditorView'];
@@ -28,10 +29,12 @@
   let timer: ReturnType<typeof setTimeout>;
   let pending: Promise<boolean> | undefined;
   let destroyed = false;
+  let animation = 0;
   const coordinates = ['x','y','w','h'] as const;
   const primary = $derived(draft?.document.layers.find((layer) => layer.kind === 'video')?.id);
   const active = $derived(draft?.document.layers.find((layer) => layer.id === selected));
   const clipTime = $derived(Math.max(0, position - (draft?.start_ms ?? 0)));
+  const frame = $derived(Math.floor(clipTime * 30 / 1000));
   const dirty = $derived(!!draft && JSON.stringify(draft) !== signature);
 
   function plain(value: Draft): Draft { return JSON.parse(JSON.stringify(value)); }
@@ -53,7 +56,7 @@
   }
   onMount(() => {
     void load();
-    return () => { destroyed = true; clearTimeout(timer); };
+    return () => { destroyed = true; clearTimeout(timer); cancelAnimationFrame(animation); };
   });
   function change(action: (data: Draft) => void) {
     if (!draft) return;
@@ -184,13 +187,19 @@
   }
   function pause() {
     playing = false;
+    cancelAnimationFrame(animation);
     for (const node of screen?.querySelectorAll('video') ?? []) node.pause();
+  }
+  function animate() {
+    timeUpdate();
+    if (playing) animation = requestAnimationFrame(animate);
   }
   async function togglePlayback() {
     if (!draft || !video) return;
     if (playing) { pause(); return; }
     if (position < draft.start_ms || position >= draft.end_ms) seek(draft.start_ms);
     playing = true;
+    animation = requestAnimationFrame(animate);
     try { await Promise.all(Array.from((screen?.querySelectorAll('video') ?? []), (node) => node.play())); }
     catch (cause) { pause(); error = errorMessage(cause); }
   }
@@ -251,6 +260,9 @@
               </div>
             {/if}
           {/each}
+          {#if item.persisted && item.document.captions && draft.document.captions}
+            <img class="caption-frame" alt="" src="/api/v1/clips/{item.id}/caption-frame?revision={item.revision}&frame={frame}" />
+          {/if}
         </div>
       </div>
       <div class="timeline stack">
@@ -322,6 +334,14 @@
           </div>
         {/if}
       {/if}
+      <CaptionControls sourceId={item.source_id} style={draft.document.captions}
+        onChange={(value) => change((next) => { next.document.captions = value; })} />
+      {#if item.persisted && item.document.captions}
+        <div class="actions">
+          <a class="button compact" href="/api/v1/clips/{item.id}/caption-file?format=srt" download>Download SRT</a>
+          <a class="button compact" href="/api/v1/clips/{item.id}/caption-file?format=vtt" download>Download VTT</a>
+        </div>
+      {/if}
     </aside>
   </div>
 {:else if error}
@@ -335,6 +355,7 @@
   .canvas { position: relative; width: auto; max-width: 100%; height: min(53vh, 32rem); overflow: hidden; container-type: inline-size; }
   .layer { display: grid; place-items: center; position: absolute; overflow: hidden; }
   .layer video, .layer img { width: 100%; height: 100%; min-height: 0; }
+  .caption-frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .layer span { overflow-wrap: anywhere; text-align: center; }
   .timeline label { flex-wrap: wrap; }
 </style>

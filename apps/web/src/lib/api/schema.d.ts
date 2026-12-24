@@ -349,6 +349,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/fonts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Fonts */
+        get: operations["list_fonts_api_v1_library_fonts_get"];
+        put?: never;
+        /** Upload Font */
+        post: operations["upload_font_api_v1_library_fonts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clips/{id}/caption-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Caption File */
+        get: operations["caption_file_api_v1_clips__id__caption_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clips/{id}/caption-frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Caption Frame */
+        get: operations["caption_frame_api_v1_clips__id__caption_frame_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -437,6 +489,58 @@ export interface components {
             /** Clip Id */
             clip_id: string | null;
         };
+        /** CaptionStyle */
+        CaptionStyle: {
+            /** Transcript Id */
+            transcript_id: string;
+            /** Font Id */
+            font_id?: string | null;
+            /**
+             * Effect
+             * @default word-highlight
+             * @enum {string}
+             */
+            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box";
+            /**
+             * Fill
+             * @default #FFFFFF
+             */
+            fill: string;
+            /**
+             * Active
+             * @default #F9DE68
+             */
+            active: string;
+            /**
+             * Stroke
+             * @default #101116
+             */
+            stroke: string;
+            /**
+             * Size
+             * @default 56
+             */
+            size: number;
+            /**
+             * Y
+             * @default 0.78
+             */
+            y: number;
+            /**
+             * Max Words
+             * @default 5
+             */
+            max_words: number;
+            /**
+             * Offset Ms
+             * @default 0
+             */
+            offset_ms: number;
+            /** Overrides */
+            overrides?: {
+                [key: string]: components["schemas"]["WordEdit"];
+            };
+        };
         /** ClipView */
         ClipView: {
             /** Name */
@@ -471,6 +575,7 @@ export interface components {
             background: string;
             /** Layers */
             layers: components["schemas"]["Layer"][];
+            captions?: components["schemas"]["CaptionStyle"] | null;
         };
         /** EditInput */
         EditInput: {
@@ -842,6 +947,25 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WordEdit */
+        WordEdit: {
+            /** Text */
+            text: string;
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
+            /**
+             * Joined
+             * @default false
+             */
+            joined: boolean;
         };
     };
     responses: never;
@@ -1640,6 +1764,124 @@ export interface operations {
     library_asset_api_v1_library__id__content_get: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_fonts_api_v1_library_fonts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryView"][];
+                };
+            };
+        };
+    };
+    upload_font_api_v1_library_fonts_post: {
+        parameters: {
+            query?: {
+                filename?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    caption_file_api_v1_clips__id__caption_file_get: {
+        parameters: {
+            query?: {
+                format?: "srt" | "vtt";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    caption_frame_api_v1_clips__id__caption_frame_get: {
+        parameters: {
+            query: {
+                revision: number;
+                frame: number;
+            };
             header?: never;
             path: {
                 id: string;

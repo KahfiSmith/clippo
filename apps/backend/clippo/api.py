@@ -484,6 +484,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from .editor import register as register_editor
 
     register_editor(api, engine, settings)
+    from .captions import register as register_captions
+
+    register_captions(api, engine, settings)
     app.include_router(api)
 
     @app.get("/{path:path}", include_in_schema=False)
