@@ -1,6 +1,8 @@
 """Reusable editor styles, immutable template versions, and batch application."""
 
 import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fastapi import Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -8,9 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from .captions import CaptionStyle
+from .captions import CaptionStyle, Painter, project_words
 from .contracts import Name
-from .db import Clip, EditorRevision, Template, TemplateVersion, Transcript
+from .db import Clip, EditorRevision, Template, TemplateVersion, Transcript, Source
+from .media import MediaError
+from .editor_render import render
 from .editor import Aspect, Color, Document, Layer, assets_for, default_document, snapshot, validate_document
 
 VARIABLE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
@@ -72,9 +76,24 @@ class ClipTarget(BaseModel):
     expected_revision: int = Field(ge=1, strict=True)
 
 
-class ApplyInput(BaseModel):
-    clips: list[ClipTarget] = Field(min_length=1, max_length=50)
+class TemplateRequest(BaseModel):
     variables: dict[str, str] = Field(default_factory=dict, max_length=4)
+    expected_version: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def valid_variables(self):
+        if set(self.variables) - ALLOWED or any(len(value) > 100 for value in self.variables.values()):
+            raise ValueError("Use supported template variables up to 100 characters.")
+        return self
+
+
+class PreviewInput(TemplateRequest):
+    clip: ClipTarget
+    time_ms: int | None = Field(default=None, ge=0)
+
+
+class ApplyInput(TemplateRequest):
+    clips: list[ClipTarget] = Field(min_length=1, max_length=50)
 
 
 class Applied(BaseModel):
@@ -263,34 +282,77 @@ def register(api, engine, settings):
             data.extend(block)
         return await run_in_threadpool(save_bundle, data)
 
+    def selected_template(db, id, values):
+        template = read(db, id)
+        if values.expected_version is not None and values.expected_version != template.version:
+            raise ApiError(409, "template_conflict", "Refresh the template before applying it.")
+        validate_layout(db, template.layout)
+        return template
+
+    def target_document(db, target, template, variables):
+        clip = required(db, Clip, target.clip_id)
+        check_revision(clip, target.expected_revision)
+        old = Document.model_validate(snapshot(db, clip) or default_document())
+        if old.captions is None and template.layout.caption_style is not None:
+            transcript = accepted_transcript(db, clip.id) or db.scalar(
+                select(Transcript.id).where(Transcript.source_id == clip.source_id)
+                .order_by(Transcript.version.desc()).limit(1)
+            )
+            if transcript:
+                old.captions = CaptionStyle(transcript_id=transcript)
+        duration = clip.end_ms - clip.start_ms
+        try:
+            document = resolve(template.layout, old, duration, {"clip_title": clip.name, **variables})
+            validate_document(db, clip, document, duration)
+        except ValueError as exc:
+            raise ApiError(422, "invalid_template_application", str(exc)) from exc
+        return clip, document
+
+    @api.post("/templates/{id}/preview-frame", response_class=Response)
+    def preview_frame(id: str, values: PreviewInput):
+        with Session(engine) as db:
+            db.execute(text("BEGIN"))
+            template = selected_template(db, id, values)
+            clip, document = target_document(db, values.clip, template, values.variables)
+            source = required(db, Source, clip.source_id)
+            if not source.proxy_id:
+                raise ApiError(409, "source_not_ready", "Wait for the source preview.")
+            proxy = settings.media_path("proxies", source.proxy_id)
+            start, duration = clip.start_ms, clip.end_ms - clip.start_ms
+            paths = {key: settings.media_path(item.kind, item.id, item.suffix)
+                     for key, item in assets_for(db, document).items()}
+            style = document.captions
+            words = project_words(db, style, source.id, clip.start_ms, clip.end_ms) if style else []
+        if not proxy.is_file() or any(not path.is_file() for path in paths.values()):
+            raise ApiError(404, "asset_missing", "A preview asset is missing.")
+        at = min(duration - 1, values.time_ms if values.time_ms is not None else min(1200, duration // 2))
+        track = None
+        if style is not None:
+            def track(directory, width, height):
+                painter = Painter(words, style, width, height, paths.get(style.font_id))
+                file = directory / "captions.png"
+                painter.paint(painter.state(at)).save(file)
+                return file
+        try:
+            with TemporaryDirectory(prefix="template-preview-", dir=settings.root / "temp") as folder:
+                output = Path(folder) / "preview.png"
+                render(proxy, output, lambda: None, start, duration, document, paths, track,
+                       360, frame_ms=at)
+                return Response(output.read_bytes(), media_type="image/png",
+                                headers={"Cache-Control": "no-store"})
+        except (MediaError, OSError) as exc:
+            raise ApiError(422, "preview_unavailable", "The template preview could not be rendered.") from exc
+
     @api.post("/templates/{id}/apply", response_model=list[Applied])
     def apply_template(id: str, values: ApplyInput, preview: bool = False):
-        if set(values.variables) - ALLOWED or any(len(value) > 100 for value in values.variables.values()):
-            raise ApiError(422, "template_variables", "Template variables must be supported and at most 100 characters.")
         if len({item.clip_id for item in values.clips}) != len(values.clips):
             raise ApiError(422, "duplicate_clip", "Select each clip once.")
         with Session(engine) as db, db.begin():
             db.execute(text("BEGIN IMMEDIATE" if not preview else "BEGIN"))
-            template = read(db, id)
-            validate_layout(db, template.layout)
+            template = selected_template(db, id, values)
             result = []
             for target in values.clips:
-                clip = required(db, Clip, target.clip_id)
-                check_revision(clip, target.expected_revision)
-                old = Document.model_validate(snapshot(db, clip) or default_document())
-                if old.captions is None and template.layout.caption_style is not None:
-                    transcript = accepted_transcript(db, clip.id) or db.scalar(
-                        select(Transcript.id).where(Transcript.source_id == clip.source_id)
-                        .order_by(Transcript.version.desc()).limit(1)
-                    )
-                    if transcript:
-                        old.captions = CaptionStyle(transcript_id=transcript)
-                duration = clip.end_ms - clip.start_ms
-                try:
-                    document = resolve(template.layout, old, duration, {"clip_title": clip.name, **values.variables})
-                    validate_document(db, clip, document, duration)
-                except ValueError as exc:
-                    raise ApiError(422, "invalid_template_application", str(exc)) from exc
+                clip, document = target_document(db, target, template, values.variables)
                 if not preview:
                     clip.revision += 1
                     db.add(EditorRevision(clip_id=clip.id, revision=clip.revision, document=document.model_dump()))

@@ -20,7 +20,7 @@ class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function requestRaw(path: string, init: RequestInit = {}): Promise<Response> {
   const method = init.method ?? 'GET';
   const mutation = method !== 'GET';
   const headers = new Headers(init.headers);
@@ -40,7 +40,11 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     if (mutation && error?.code === 'invalid_session') nonce = undefined;
     throw new ApiError(error?.message ?? 'The request could not be completed.', error?.code);
   }
-  return response.json() as Promise<T>;
+  return response;
+}
+
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return (await requestRaw(path, init)).json() as Promise<T>;
 }
 
 export function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body: object) {

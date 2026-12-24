@@ -33,13 +33,16 @@ def graphics_file(file, layer, w, h, images):
     result.save(file, compress_level=1)
 
 
-def render(source, output, heartbeat, start_ms, duration_ms, data, images, caption_track=None, resolution=720):
+def render(
+    source, output, heartbeat, start_ms, duration_ms, data, images,
+    caption_track=None, resolution=720, *, frame_ms=None,
+):
     document = Document.model_validate(data)
     width, height = (round(side * resolution / 720 / 2) * 2 for side in ASPECTS[document.aspect])
     with TemporaryDirectory(prefix="composition-", dir=output.parent) as temporary:
         args = [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-n",
-            "-filter_complex_threads", "1", "-ss", f"{start_ms / 1000:.3f}",
+            "-filter_complex_threads", "1", "-ss", f"{(start_ms + (frame_ms or 0)) / 1000:.3f}",
             *MP4_INPUT, "-threads", "2", "-i", str(source),
         ]
         graph = [f"color=c=0x{document.background[1:]}:s={width}x{height}:r=30[base]"]
@@ -48,6 +51,10 @@ def render(source, output, heartbeat, start_ms, duration_ms, data, images, capti
         graph.append("[0:v:0]fps=30" + (f",split={video_count}" if video_count > 1 else "") + branches)
         background, video_index, input_index = "base", 0, 1
         for index, layer in enumerate(document.layers):
+            if frame_ms is not None and layer.kind != "video" and not (
+                layer.start_ms <= frame_ms < (layer.end_ms or duration_ms)
+            ):
+                continue
             left, top, w, h = rect(layer, width, height)
             foreground = f"layer{index}"
             result = f"canvas{index}"
@@ -70,16 +77,23 @@ def render(source, output, heartbeat, start_ms, duration_ms, data, images, capti
                 input_index += 1
                 x, y = str(left), str(top)
                 start, stop = layer.start_ms / 1000, min(layer.end_ms or duration_ms, duration_ms) / 1000
-                enable = f":enable='gte(t,{start})*lt(t,{stop})'"
+                if frame_ms is None:
+                    enable = f":enable='gte(t,{start})*lt(t,{stop})'"
             graph.append(f"[{background}][{foreground}]overlay=x='{x}':y='{y}':eof_action=pass{enable}[{result}]")
             background = result
         if caption_track is not None:
-            args.extend(["-f", "concat", "-safe", "0", "-i", str(caption_track(Path(temporary), width, height))])
+            track = str(caption_track(Path(temporary), width, height))
+            args.extend(["-f", "concat", "-safe", "0", "-i", track] if frame_ms is None
+                        else ["-loop", "1", "-framerate", "30", "-i", track])
             graph.append(f"[{background}][{input_index}:v:0]overlay=0:0:eof_action=pass[captions]")
             background = "captions"
+        composition = [*args, "-filter_complex", ";".join(graph), "-map", f"[{background}]"]
+        if frame_ms is not None:
+            run_media([*composition, "-frames:v", "1", "-an", "-c:v", "png", "-threads:v", "1",
+                       "-f", "image2", "-update", "1", str(output)], heartbeat, 15)
+            return
         run_media([
-            *args, "-filter_complex", ";".join(graph), "-map", f"[{background}]",
-            "-map", "0:a:0?", "-map_metadata", "-1", "-t", f"{duration_ms / 1000:.3f}",
+            *composition, "-map", "0:a:0?", "-map_metadata", "-1", "-t", f"{duration_ms / 1000:.3f}",
             "-c:v", "libx264", "-threads:v", "2", "-preset", "veryfast", "-crf", "20",
             "-maxrate", "16M", "-bufsize", "32M", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output),

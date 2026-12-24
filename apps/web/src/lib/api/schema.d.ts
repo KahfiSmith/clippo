@@ -610,6 +610,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/templates/{id}/preview-frame": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Frame */
+        post: operations["preview_frame_api_v1_templates__id__preview_frame_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/templates/{id}/apply": {
         parameters: {
             query?: never;
@@ -774,12 +791,14 @@ export interface components {
         };
         /** ApplyInput */
         ApplyInput: {
-            /** Clips */
-            clips: components["schemas"]["ClipTarget"][];
             /** Variables */
             variables?: {
                 [key: string]: string;
             };
+            /** Expected Version */
+            expected_version?: number | null;
+            /** Clips */
+            clips: components["schemas"]["ClipTarget"][];
         };
         /** BatchExportInput */
         BatchExportInput: {
@@ -1158,6 +1177,18 @@ export interface components {
             fps: number;
             /** Has Audio */
             has_audio: boolean;
+        };
+        /** PreviewInput */
+        PreviewInput: {
+            /** Variables */
+            variables?: {
+                [key: string]: string;
+            };
+            /** Expected Version */
+            expected_version?: number | null;
+            clip: components["schemas"]["ClipTarget"];
+            /** Time Ms */
+            time_ms?: number | null;
         };
         /** ProjectInput */
         ProjectInput: {
@@ -2826,6 +2857,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TemplateView"];
+                };
+            };
+        };
+    };
+    preview_frame_api_v1_templates__id__preview_frame_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

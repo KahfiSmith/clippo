@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { errorMessage, request, send } from './api/client';
+  import { errorMessage, request, requestRaw, send } from './api/client';
   import type { Clip } from './api/client';
   import type { components } from './api/schema';
 
@@ -18,6 +18,10 @@
   let error = $state('');
   let message = $state('');
   let preview = $state<Applied[]>([]);
+  let image = $state('');
+  let previewClip = $state('');
+  let generation = 0;
+  const templateVersion = $derived(templates.find((item) => item.id === template)?.version);
   const targets = $derived(clips.filter((clip) => selected.includes(clip.id)).map((clip) => ({
     clip_id: clip.id, expected_revision: clip.revision
   })));
@@ -31,15 +35,46 @@
     template ||= templates[0]?.id ?? '';
   }
   onMount(() => { void perform(loadTemplates); });
-  function resetPreview() { preview = []; }
+  function resetPreview() {
+    generation++;
+    preview = [];
+    image = '';
+    previewClip = '';
+  }
+  async function renderPreview(id: string) {
+    const target = targets.find((item) => item.clip_id === id);
+    if (!target) return;
+    const stamp = generation;
+    const response = await requestRaw(`/templates/${template}/preview-frame`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clip: target, expected_version: templateVersion,
+        variables: { username, channel_name, episode } })
+    });
+    const blob = await response.blob();
+    const result = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not load the preview image.'));
+      reader.readAsDataURL(blob);
+    });
+    if (generation === stamp) {
+      image = result;
+      previewClip = id;
+    }
+  }
   function apply(dryRun: boolean) {
     void perform(async () => {
+      const stamp = generation;
       const items = await send<Applied[]>('POST', `/templates/${template}/apply?preview=${dryRun}`, {
-        clips: targets, variables: { username, channel_name, episode }
+        clips: targets, expected_version: templateVersion, variables: { username, channel_name, episode }
       });
-      if (dryRun) preview = items;
-      else {
-        preview = [];
+      if (dryRun) {
+        if (generation !== stamp) return;
+        preview = items;
+        if (items[0]) await renderPreview(items[0].clip_id);
+      } else {
+        resetPreview();
         message = `Applied template to ${items.length} clips.`;
         await onChanged();
       }
@@ -85,6 +120,16 @@
         <li>{clips.find((clip) => clip.id === item.clip_id)?.name} · {item.aspect} · {item.layers} layers{item.caption_effect ? ` · ${item.caption_effect}` : ''}</li>
       {/each}
     </ul>
+    <label class="field"><span>Visual preview clip</span><select value={previewClip} disabled={busy}
+      onchange={(event) => {
+        const id = event.currentTarget.value;
+        void perform(() => renderPreview(id));
+      }}>
+      {#each preview as item (item.clip_id)}
+        <option value={item.clip_id}>{clips.find((clip) => clip.id === item.clip_id)?.name}</option>
+      {/each}
+    </select></label>
+    {#if image}<img class="template-preview" src={image} alt="Rendered template preview" />{/if}
   {/if}
   <div class="actions">
     <button class="button compact" onclick={() => perform(loadTemplates)} disabled={busy}>Refresh templates</button>
@@ -99,5 +144,6 @@
 <style>
   .clip-options { display: flex; flex-wrap: wrap; gap: .7rem 1.15rem; }
   input[type='checkbox'] { accent-color: var(--accent); }
+  .template-preview { max-width: min(100%, 400px); max-height: 55vh; border-radius: .45rem; }
   summary { font-size: .85rem; cursor: pointer; }
 </style>
