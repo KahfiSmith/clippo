@@ -1,0 +1,74 @@
+import type { components } from './schema';
+
+type Schema = components['schemas'];
+export type Project = Schema['ProjectSummary'];
+export type ProjectDetail = Schema['ProjectView'];
+export type Clip = Schema['ClipView'];
+export type Trim = Schema['TrimInput'];
+export type Job = Schema['JobView'];
+
+const prefix = '/api/v1';
+let nonce: string | undefined;
+
+class ApiError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = init.method ?? 'GET';
+  const mutation = method !== 'GET';
+  const headers = new Headers(init.headers);
+  if (mutation) {
+    nonce ??= (await request<Schema['SessionView']>('/session')).nonce;
+    headers.set('X-Clippo-Nonce', nonce);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(prefix + path, { ...init, headers });
+  } catch {
+    throw new ApiError('Clippo could not reach the local server.');
+  }
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    if (mutation && error?.code === 'invalid_session') nonce = undefined;
+    throw new ApiError(error?.message ?? 'The request could not be completed.', error?.code);
+  }
+  return response.json() as Promise<T>;
+}
+
+function send<T>(method: 'POST' | 'PUT', path: string, body: object) {
+  return request<T>(path, {
+    method,
+    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json' }
+  });
+}
+
+export const api = {
+  projects: () => request<Project[]>('/projects'),
+  createProject: (name: string) => send<Project>('POST', '/projects', { name }),
+  project: (id: string) => request<ProjectDetail>(`/projects/${id}`),
+  upload: (projectId: string, file: File) =>
+    request<Schema['ImportReceipt']>(
+      `/projects/${projectId}/sources/upload?filename=${encodeURIComponent(file.name)}`,
+      { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }
+    ),
+  createClip: (sourceId: string, trim: Trim) =>
+    send<Clip>('POST', `/sources/${sourceId}/clips`, trim),
+  editClip: (clip: Clip, trim: Trim) =>
+    send<Clip>('PUT', `/clips/${clip.id}/editor`, { ...trim, expected_revision: clip.revision }),
+  exportClip: (clip: Clip) =>
+    send<Schema['ExportView']>('POST', '/exports', {
+      clip_id: clip.id,
+      expected_revision: clip.revision
+    }),
+  asset: (id: string, download = false) =>
+    `${prefix}/assets/${id}/content${download ? '?download=true' : ''}`
+};
+
+export function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'Something went wrong.';
+}
