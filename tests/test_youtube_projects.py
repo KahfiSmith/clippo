@@ -93,6 +93,7 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
             review = client.patch(f"/api/v1/candidates/{first['id']}", headers=auth, json={"action": "accept"})
             assert review.status_code == 409
 
+            page.get_by_text("Attach a matching MP4", exact=True).click()
             page.get_by_label("Video file").set_input_files(fixture_video[0])
             expect(page.get_by_role("button", name="Attach video")).to_be_disabled()
             page.get_by_role("checkbox").check()
@@ -103,7 +104,7 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
             page.get_by_label("Video file").set_input_files(source)
             page.get_by_role("checkbox").check()
             page.get_by_role("button", name="Attach video").click()
-            expect(page.get_by_role("heading", name="Source preview")).to_be_visible()
+            expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible()
             assert client.get(project_route).json()["source"]["id"] == source_id
             expect(link).to_have_attribute("href", href)
 
@@ -173,10 +174,11 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         )
         page.get_by_label("Layout", exact=True).select_option("split-right")
         expect(page.get_by_role("button", name="Generate clips")).to_be_disabled()
+        page.get_by_text("Attach a matching MP4", exact=True).click()
         page.get_by_label("Video file").set_input_files(fixture_video[0])
         page.get_by_role("checkbox", name="I have permission", exact=False).check()
         page.get_by_role("button", name="Attach video").click()
-        expect(page.get_by_role("heading", name="Source preview")).to_be_visible()
+        expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible()
 
         page.get_by_text("Transcript tools", exact=True).click()
         page.get_by_label("Transcript file").set_input_files({
@@ -185,6 +187,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         })
         page.get_by_role("button", name="Import transcript").click()
         page.get_by_label("Subtitles", exact=True).select_option(label="dialogue.srt")
+        page.get_by_text("Subtitle styling", exact=True).click()
         page.get_by_label("Caption style").select_option("word-highlight")
         expect(page.get_by_text("Caption preview", exact=True)).to_be_visible()
         with page.expect_request(lambda req: req.method == "POST" and req.url.endswith(generator)) as sent:

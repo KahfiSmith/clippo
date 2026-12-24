@@ -23,4 +23,10 @@
   {@render children()}
 </main>
 
-<style>nav { display: flex; gap: 1rem; }</style>
+<style>
+  nav { display: flex; gap: 1rem; }
+  @media (max-width: 480px) {
+    .header-inner { flex-wrap: wrap; min-height: auto; gap: .45rem .85rem; padding-block: .65rem; }
+    nav { flex-wrap: wrap; gap: .45rem .65rem; }
+  }
+</style>
