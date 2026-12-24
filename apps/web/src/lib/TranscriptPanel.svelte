@@ -4,9 +4,15 @@
     api, errorMessage, request, send, type Job, type Transcript, type TranscriptFormat,
     type TranscriptSegment, type TranscriptWord
   } from './api/client';
-  import { timecode } from './format';
+  import { timecode, youtubeTimestamp } from './format';
 
-  let { sourceId, onSeek }: { sourceId: string; onSeek: (ms: number) => void } = $props();
+  let { sourceId, onSeek, watchUrl, mediaReady, onImported }: {
+    sourceId: string;
+    onSeek: (ms: number) => void;
+    watchUrl?: string;
+    mediaReady: boolean;
+    onImported: (transcript: Transcript) => void;
+  } = $props();
   let file = $state<File>();
   let asrAvailable = $state(false);
   let asrJob = $state<Job>();
@@ -77,7 +83,10 @@
       if (!busy && current && (current.state === 'queued' || current.state === 'running')) {
         void run('asr-status', async () => {
           asrJob = await request<Job>(`/jobs/${current.id}`);
-          if (asrJob.state === 'succeeded') await loadVersions();
+          if (asrJob.state === 'succeeded') {
+            await loadVersions();
+            if (selected) onImported(selected);
+          }
         });
       }
     }, 1500);
@@ -87,7 +96,10 @@
   function transcribe() {
     void run('asr', async () => {
       asrJob = await send<Job>('POST', `/sources/${sourceId}/transcribe`, {});
-      if (asrJob.state === 'succeeded') await loadVersions();
+      if (asrJob.state === 'succeeded') {
+        await loadVersions();
+        if (selected) onImported(selected);
+      }
     });
   }
 
@@ -106,6 +118,7 @@
       file = undefined;
       fileInput.value = '';
       await loadVersions(imported);
+      onImported(imported);
     });
   }
 
@@ -177,7 +190,7 @@
       {busy === 'import' ? 'Importing…' : 'Import transcript'}
     </button>
   </form>
-  {#if asrAvailable}
+  {#if mediaReady && asrAvailable}
     <div class="section-header">
       <button class="button compact" onclick={transcribe} disabled={!!busy || asrJob?.state === 'running' || asrJob?.state === 'queued'}>Transcribe with local model</button>
       {#if asrJob}<span class="muted" role="status">{asrJob.error ?? asrJob.stage}</span>{/if}
@@ -232,10 +245,19 @@
       {#each cues as cue (cue.ordinal)}
         <li>
           <div class="cue-row">
-            <button class="cue-seek" onclick={() => onSeek(cue.start_ms)} title="Seek to cue">
+            {#snippet cueContent()}
               <span class="mono cue-time">{timecode(cue.start_ms)}</span>
               <span class="cue-text">{cue.text}</span>
-            </button>
+            {/snippet}
+            {#if !mediaReady && watchUrl}
+              <a class="cue-seek" href={youtubeTimestamp(watchUrl, cue.start_ms)} title="Open cue on YouTube" target="_blank" rel="noopener noreferrer">
+                {@render cueContent()}
+              </a>
+            {:else}
+              <button class="cue-seek" onclick={() => onSeek(cue.start_ms)} title="Seek to cue">
+                {@render cueContent()}
+              </button>
+            {/if}
             <button
               class="button compact" aria-expanded={expanded === cue.ordinal} disabled={!!busy}
               onclick={() => toggleWords(cue.ordinal)}

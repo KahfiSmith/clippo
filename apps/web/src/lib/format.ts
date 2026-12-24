@@ -24,3 +24,9 @@ const stages: Record<string, string> = {
 };
 
 export const jobLabel = (job: Job) => stages[job.stage] ?? job.state;
+
+export function youtubeTimestamp(watchUrl: string, ms: number): string {
+  const url = new URL(watchUrl);
+  url.searchParams.set('t', `${Math.floor(ms / 1000)}s`);
+  return url.href;
+}

@@ -39,6 +39,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/youtube": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Youtube Project */
+        post: operations["create_youtube_project_api_v1_projects_youtube_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -1388,7 +1405,8 @@ export interface components {
             metadata: components["schemas"]["MediaFacts"] | null;
             /** Proxy Id */
             proxy_id: string | null;
-            job: components["schemas"]["JobView"];
+            job: components["schemas"]["JobView"] | null;
+            youtube: components["schemas"]["YouTubeSourceView"] | null;
         };
         /** TemplateInput */
         TemplateInput: {
@@ -1550,6 +1568,18 @@ export interface components {
             /** Last Seen */
             last_seen: number | null;
         };
+        /** YouTubeProjectInput */
+        YouTubeProjectInput: {
+            /** Url */
+            url: string;
+            /** Name */
+            name?: string | null;
+        };
+        /** YouTubeSourceView */
+        YouTubeSourceView: {
+            /** Watch Url */
+            watch_url: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1643,6 +1673,39 @@ export interface operations {
             };
         };
     };
+    create_youtube_project_api_v1_projects_youtube_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YouTubeProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     project_detail_api_v1_projects__project_id__get: {
         parameters: {
             query?: never;
@@ -1678,6 +1741,7 @@ export interface operations {
         parameters: {
             query: {
                 filename: string;
+                matched_reference?: boolean;
             };
             header?: never;
             path: {

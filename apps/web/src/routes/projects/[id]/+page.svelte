@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/state';
-  import { api, errorMessage, type Clip, type ProjectDetail, type Trim } from '#lib/api/client.ts';
+  import { api, errorMessage, type Clip, type ProjectDetail, type Transcript, type Trim } from '#lib/api/client.ts';
   import { jobLabel, timecode } from '#lib/format.ts';
   import JobProgress from '#lib/JobProgress.svelte';
   import BatchPanel from '#lib/BatchPanel.svelte';
@@ -10,6 +10,8 @@
 
   let project = $state<ProjectDetail>();
   let file = $state<File>();
+  let matchedReference = $state(false);
+  let imported = $state<{sourceId: string; transcript: Transcript}>();
   let loadError = $state('');
   let actionError = $state('');
   let loading = $state(true);
@@ -36,7 +38,7 @@
   const dirty = $derived(!selected || selected.name !== name.trim() ||
     selected.start_ms !== startMs || selected.end_ms !== endMs);
   const hasPending = $derived(
-    ['queued', 'running', 'cancel_requested'].includes(project?.source?.job.state ?? '') ||
+    ['queued', 'running', 'cancel_requested'].includes(project?.source?.job?.state ?? '') ||
     !!project?.exports.some((item) => ['queued', 'running', 'cancel_requested'].includes(item.job.state))
   );
 
@@ -114,8 +116,9 @@
     if (!project || !chosen || busy) return;
     const id = project.id;
     void perform('upload', async () => {
-      await api.upload(id, chosen);
+      await api.upload(id, chosen, matchedReference);
       file = undefined;
+      matchedReference = false;
     });
   }
 
@@ -198,6 +201,11 @@
   <p class="notice error" role="alert">{loadError}</p>
   <button class="button" onclick={refresh}>Retry</button>
 {:else}
+  {const source = $derived(project.source)}
+  {const watchUrl = $derived(source?.youtube?.watch_url)}
+  {const job = $derived(source?.job)}
+  {const canUpload = $derived(!job || job.state === 'failed' || (!!watchUrl && job.state === 'cancelled'))}
+
   <div class="page-heading">
     <h1>{project.name}</h1>
     {#if project.source?.metadata}
@@ -207,101 +215,143 @@
   {#if loadError}<p class="notice error" role="alert">{loadError} <button class="button compact" onclick={refresh}>Retry</button></p>{/if}
   {#if actionError}<p class="notice error" role="alert">{actionError} <button class="button compact" onclick={reloadClip}>Reload project</button></p>{/if}
 
-  {#if !project.source || project.source.job.state === 'failed'}
-    <form class="panel upload-panel stack" onsubmit={upload}>
-      <h2>Import a video</h2>
-      <p class="muted">Choose a local MP4 you have permission to use. Up to 8 GiB.</p>
-      {#if project.source?.job.error}<p class="notice error" role="alert">{project.source.job.error}</p>{/if}
-      <label class="field">
-        <span>Video file</span>
-        <input
-          type="file" accept=".mp4,video/mp4" disabled={!!busy}
-          onchange={(event) => { file = event.currentTarget.files?.[0]; }}
-        />
-      </label>
-      <div class="actions"><button class="button primary" disabled={!file || !!busy}>{busy ? 'Uploading…' : 'Import video'}</button></div>
-    </form>
-  {:else if !project.source.proxy_id}
-    <section class="panel empty-state" aria-live="polite">
-      <span class="spinner" aria-hidden="true"></span>
-      <h2>{jobLabel(project.source.job)}</h2>
-      <p class="muted">{project.source.name}</p>
-      <JobProgress job={project.source.job} label="Proxy encoding progress" />
-    </section>
-  {:else}
+  {#if watchUrl}
+    <div class="section-header youtube-source">
+      <a class="button" href={watchUrl} target="_blank" rel="noopener noreferrer">Watch source on YouTube</a>
+    </div>
+  {/if}
+
+  {#if source?.proxy_id || watchUrl}
     <div class="editor-grid">
-      <section class="panel workspace" aria-label="Source preview">
-        <div class="section-header"><h2>Source preview</h2><span class="muted source-name" title={project.source.name}>{project.source.name}</span></div>
-        <div class="monitor">
-          <!-- The source is an offline file. Transcript cues are available in the panel. -->
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video src={api.asset(project.source.proxy_id)} bind:this={video} ontimeupdate={updatePosition} controls preload="metadata"></video>
-        </div>
-        <div class="timeline">
-          <label for="playhead">Playhead <span class="mono">{timecode(position)}</span></label>
-          <input id="playhead" type="range" min="0" max={duration} value={position} oninput={(event) => seek(Number(event.currentTarget.value))} />
-          <div class="timeline-labels mono"><span>00:00.000</span><span>{timecode(duration)}</span></div>
-        </div>
-      </section>
-
-      <section class="panel stack trim-panel">
-        <div class="section-header">
-          <h2>{selected ? 'Edit clip' : 'New clip'}</h2>
-          {#if selected}<div class="actions"><a class="button compact" href="/editor/{selected.id}">Open editor</a><button type="button" class="button compact" disabled={!!busy} onclick={() => loadTrim()}>New clip</button></div>{/if}
-        </div>
-        {#if project.clips.length}
-          <label class="field">
-            <span>Saved clips</span>
-            <select value={selected?.id ?? ''} disabled={!!busy} onchange={(event) => loadTrim(project?.clips.find(clip => clip.id === event.currentTarget.value))}>
-              <option value="">New clip</option>
-              {#each project.clips as clip (clip.id)}<option value={clip.id}>{clip.name}</option>{/each}
-            </select>
-          </label>
-        {/if}
-        <form class="stack" onsubmit={save}>
-          <label class="field"><span>Clip name</span><input bind:value={name} required maxlength="120" disabled={!!busy} /></label>
-          <div class="time-fields">
-            <label class="field"><span>Start (s)</span><input type="number" min="0" max={duration / 1000} step="0.001" bind:value={start} required disabled={!!busy} /></label>
-            <label class="field"><span>End (s)</span><input type="number" min="0.1" max={duration / 1000} step="0.001" bind:value={end} required disabled={!!busy} /></label>
+      {#if source?.proxy_id}
+        <section class="panel workspace" aria-label="Source preview">
+          <div class="section-header"><h2>Source preview</h2><span class="muted source-name" title={source.name}>{source.name}</span></div>
+          <div class="monitor">
+            <!-- The source is an offline file. Transcript cues are available in the panel. -->
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video src={api.asset(source.proxy_id)} bind:this={video} ontimeupdate={updatePosition} controls preload="metadata"></video>
           </div>
-          <div class="time-fields">
-            <button type="button" class="button compact" disabled={!!busy} onclick={() => { start = position / 1000; }}>Set start to playhead</button>
-            <button type="button" class="button compact" disabled={!!busy} onclick={() => { end = position / 1000; }}>Set end to playhead</button>
+          <div class="timeline">
+            <label for="playhead">Playhead <span class="mono">{timecode(position)}</span></label>
+            <input id="playhead" type="range" min="0" max={duration} value={position} oninput={(event) => seek(Number(event.currentTarget.value))} />
+            <div class="timeline-labels mono"><span>00:00.000</span><span>{timecode(duration)}</span></div>
           </div>
-          {#if !valid}<p class="field-help">Choose start and end times within the source, at least 0.1 s apart.</p>{/if}
-          <div class="section-header">
-            <button type="button" class="button compact" disabled={!valid} onclick={playSelection}>Play selection</button>
-            {#if valid && startMs !== undefined && endMs !== undefined}
-              <span class="mono muted">{timecode(endMs - startMs)}</span>
-            {/if}
-          </div>
-          <div class="actions trim-actions">
-            <button class="button" disabled={!valid || !dirty || !!busy}>{busy === 'save' ? 'Saving…' : 'Save clip'}</button>
-            <button type="button" class="button primary" disabled={!selected || dirty || !!busy} onclick={exportClip}>{busy === 'export' ? 'Queuing…' : 'Export MP4'}</button>
-          </div>
-        </form>
-      </section>
-
-      {#key project.source.id}
-        <CandidatePanel sourceId={project.source.id} onPreview={previewCandidate} onAccepted={selectSavedClip} />
-        <TranscriptPanel sourceId={project.source.id} onSeek={seek} />
-      {/key}
-
-      {#if project.clips.length}<BatchPanel clips={project.clips} onChanged={refresh} />{/if}
-      {#if project.exports.length}
-        <section class="panel exports-panel">
-          <h2>Exports</h2>
-          <ul class="export-list">
-            {#each project.exports as item (item.id)}
-              <li>
-                <div><strong>{item.name}</strong><small class="muted">Revision {item.revision}</small>{#if item.job.error}<small class="export-error">{item.job.error}</small>{/if}</div>
-                <div class="job-state" aria-live="polite">{jobLabel(item.job)}<JobProgress job={item.job} label={`Export progress for ${item.name}`} /></div>
-                {#if item.asset_id}<a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>{/if}
-              </li>
-            {/each}
-          </ul>
         </section>
+
+        <section class="panel stack trim-panel">
+          <div class="section-header">
+            <h2>{selected ? 'Edit clip' : 'New clip'}</h2>
+            {#if selected}<div class="actions"><a class="button compact" href="/editor/{selected.id}">Open editor</a><button type="button" class="button compact" disabled={!!busy} onclick={() => loadTrim()}>New clip</button></div>{/if}
+          </div>
+          {#if project.clips.length}
+            <label class="field">
+              <span>Saved clips</span>
+              <select value={selected?.id ?? ''} disabled={!!busy} onchange={(event) => loadTrim(project?.clips.find(clip => clip.id === event.currentTarget.value))}>
+                <option value="">New clip</option>
+                {#each project.clips as clip (clip.id)}<option value={clip.id}>{clip.name}</option>{/each}
+              </select>
+            </label>
+          {/if}
+          <form class="stack" onsubmit={save}>
+            <label class="field"><span>Clip name</span><input bind:value={name} required maxlength="120" disabled={!!busy} /></label>
+            <div class="time-fields">
+              <label class="field"><span>Start (s)</span><input type="number" min="0" max={duration / 1000} step="0.001" bind:value={start} required disabled={!!busy} /></label>
+              <label class="field"><span>End (s)</span><input type="number" min="0.1" max={duration / 1000} step="0.001" bind:value={end} required disabled={!!busy} /></label>
+            </div>
+            <div class="time-fields">
+              <button type="button" class="button compact" disabled={!!busy} onclick={() => { start = position / 1000; }}>Set start to playhead</button>
+              <button type="button" class="button compact" disabled={!!busy} onclick={() => { end = position / 1000; }}>Set end to playhead</button>
+            </div>
+            {#if !valid}<p class="field-help">Choose start and end times within the source, at least 0.1 s apart.</p>{/if}
+            <div class="section-header">
+              <button type="button" class="button compact" disabled={!valid} onclick={playSelection}>Play selection</button>
+              {#if valid && startMs !== undefined && endMs !== undefined}
+                <span class="mono muted">{timecode(endMs - startMs)}</span>
+              {/if}
+            </div>
+            <div class="actions trim-actions">
+              <button class="button" disabled={!valid || !dirty || !!busy}>{busy === 'save' ? 'Saving…' : 'Save clip'}</button>
+              <button type="button" class="button primary" disabled={!selected || dirty || !!busy} onclick={exportClip}>{busy === 'export' ? 'Queuing…' : 'Export MP4'}</button>
+            </div>
+          </form>
+        </section>
+
+      {/if}
+
+      {#if source}
+        {#key source.id}
+          <TranscriptPanel
+            sourceId={source.id} {watchUrl} mediaReady={!!source.proxy_id} onSeek={seek}
+            onImported={(transcript) => { imported = { sourceId: source.id, transcript }; }}
+          />
+          <CandidatePanel
+            sourceId={source.id} {watchUrl} mediaReady={!!source.proxy_id}
+            importedTranscript={imported?.sourceId === source.id ? imported.transcript : undefined}
+            onPreview={previewCandidate} onAccepted={selectSavedClip}
+          />
+        {/key}
+      {/if}
+
+      {#if source?.proxy_id}
+        {#if project.clips.length}<BatchPanel clips={project.clips} onChanged={refresh} />{/if}
+        {#if project.exports.length}
+          <section class="panel exports-panel">
+            <h2>Exports</h2>
+            <ul class="export-list">
+              {#each project.exports as item (item.id)}
+                <li>
+                  <div><strong>{item.name}</strong><small class="muted">Revision {item.revision}</small>{#if item.job.error}<small class="export-error">{item.job.error}</small>{/if}</div>
+                  <div class="job-state" aria-live="polite">{jobLabel(item.job)}<JobProgress job={item.job} label={`Export progress for ${item.name}`} /></div>
+                  {#if item.asset_id}<a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>{/if}
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
       {/if}
     </div>
   {/if}
+
+  {#if !source?.proxy_id}
+    {#if canUpload}
+      <form class={['panel upload-panel stack', { 'youtube-upload': !!watchUrl }]} onsubmit={upload}>
+        <h2>{watchUrl ? 'Attach a matching video' : 'Import a video'}</h2>
+        <p class="muted">{watchUrl
+          ? 'Attach a local MP4 of the same video to edit and export your suggestions. Up to 8 GiB.'
+          : 'Choose a local MP4 you have permission to use. Up to 8 GiB.'}</p>
+        {#if job?.error}<p class="notice error" role="alert">{job.error}</p>{/if}
+        <label class="field">
+          <span>Video file</span>
+          <input
+            type="file" accept=".mp4,video/mp4" disabled={!!busy}
+            onchange={(event) => { file = event.currentTarget.files?.[0]; }}
+          />
+        </label>
+        {#if watchUrl}
+          <label class="confirm">
+            <input type="checkbox" bind:checked={matchedReference} required disabled={!!busy} />
+            <span>I have permission to use this MP4 and it matches the YouTube video and its timing.</span>
+          </label>
+        {/if}
+        <div class="actions">
+          <button class="button primary" disabled={!file || !!busy || (!!watchUrl && !matchedReference)}>
+            {busy ? 'Uploading…' : watchUrl ? 'Attach video' : 'Import video'}
+          </button>
+        </div>
+      </form>
+    {:else if source && job}
+      <section class={['panel empty-state', { 'youtube-upload': !!watchUrl }]} aria-live="polite">
+        {#if job.state !== 'cancelled'}<span class="spinner" aria-hidden="true"></span>{/if}
+        <h2>{jobLabel(job)}</h2>
+        <p class="muted">{source.name}</p>
+        <JobProgress {job} label="Proxy encoding progress" />
+      </section>
+    {/if}
+  {/if}
 {/if}
+
+<style>
+  .youtube-source { margin-bottom: 1rem; }
+  .youtube-upload { margin-top: 1rem; }
+  .confirm { display: flex; align-items: baseline; gap: .55rem; font-size: .9rem; }
+</style>

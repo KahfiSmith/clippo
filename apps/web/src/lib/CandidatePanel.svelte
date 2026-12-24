@@ -2,14 +2,24 @@
   import { onMount } from 'svelte';
   import type { components } from './api/schema';
   import { api, request, send, errorMessage, type Transcript } from './api/client';
-  import { timecode } from './format';
+  import { timecode, youtubeTimestamp } from './format';
   type Result = components['schemas']['AnalysisResult'];
   type Run = components['schemas']['AnalysisView'];
-  let { sourceId, onPreview, onAccepted }: {
-    sourceId: string; onPreview: (start: number, end: number) => void; onAccepted: (id: string) => Promise<void>;
+  let { sourceId, onPreview, onAccepted, watchUrl, mediaReady, importedTranscript }: {
+    sourceId: string;
+    onPreview: (start: number, end: number) => void;
+    onAccepted: (id: string) => Promise<void>;
+    watchUrl?: string;
+    mediaReady: boolean;
+    importedTranscript?: Transcript;
   } = $props();
-  let transcripts = $state<Transcript[]>([]);
+  let savedTranscripts = $state<Transcript[]>([]);
   let transcript = $state('');
+  const transcripts = $derived(importedTranscript && !savedTranscripts.some(({ id }) => id === importedTranscript.id)
+    ? [importedTranscript, ...savedTranscripts] : savedTranscripts);
+  $effect(() => {
+    if (importedTranscript) transcript = importedTranscript.id;
+  });
   let threshold = $state(60);
   let runs = $state<Run[]>([]);
   let result = $state<Result>();
@@ -30,7 +40,7 @@
     try { await task(); } catch (cause) { error = errorMessage(cause); } finally { busy = false; }
   }
   async function refreshVersions() {
-    transcripts = (await api.transcripts(sourceId)).items;
+    savedTranscripts = (await api.transcripts(sourceId)).items;
     if (!transcripts.some((item) => item.id === transcript)) transcript = transcripts[0]?.id ?? '';
   }
   onMount(() => {
@@ -81,7 +91,7 @@
       <button class="button primary" disabled={busy || !transcript}>Find clips</button>
     </form>
   {:else}
-    <p class="muted">Import a transcript to find suggested clips, then refresh this list.</p>
+    <p class="muted">Import a transcript to find suggested clips.</p>
   {/if}
   {#if runs.length > 1}
     <label class="field"><span>Saved analysis</span>
@@ -100,9 +110,13 @@
     {#each result.candidates as item (item.id)}
       <article class="suggestion stack">
         <div class="section-header">
-          <button class="button compact" onclick={() => onPreview(item.start_ms, item.end_ms)}>
-            Preview {timecode(item.start_ms)}–{timecode(item.end_ms)}
-          </button>
+          {#if mediaReady}
+            <button class="button compact" onclick={() => onPreview(item.start_ms, item.end_ms)}>
+              Preview {timecode(item.start_ms)}–{timecode(item.end_ms)}
+            </button>
+          {:else}
+            <strong class="mono">{timecode(item.start_ms)}–{timecode(item.end_ms)}</strong>
+          {/if}
           <strong>{item.score.toFixed(1)} / 100</strong>
         </div>
         <p>{item.excerpt}</p>
@@ -114,13 +128,18 @@
           {/each}</ul>
         </details>
         <div class="actions">
+          {#if watchUrl}
+            <a class="button" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer">Open on YouTube</a>
+          {/if}
           {#if item.clip_id}
             <a class="button" href="/editor/{item.clip_id}">Open editor</a>
           {:else if item.state === 'rejected'}
             <button class="button" disabled={busy} onclick={() => review(item.id, 'reset')}>Restore suggestion</button>
           {:else}
             <button class="button" disabled={busy} onclick={() => review(item.id, 'reject')}>Reject</button>
-            <button class="button primary" disabled={busy} onclick={() => review(item.id, 'accept')}>Accept as clip</button>
+            {#if mediaReady}
+              <button class="button primary" disabled={busy} onclick={() => review(item.id, 'accept')}>Accept as clip</button>
+            {/if}
           {/if}
         </div>
       </article>

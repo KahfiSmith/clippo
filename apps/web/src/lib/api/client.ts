@@ -58,10 +58,12 @@ export function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: strin
 export const api = {
   projects: () => request<Project[]>('/projects'),
   createProject: (name: string) => send<Project>('POST', '/projects', { name }),
+  createYouTubeProject: (url: string, name: string) =>
+    send<Project>('POST', '/projects/youtube', { url, name: name || null }),
   project: (id: string) => request<ProjectDetail>(`/projects/${id}`),
-  upload: (projectId: string, file: File) =>
+  upload: (projectId: string, file: File, matchedReference = false) =>
     request<Schema['ImportReceipt']>(
-      `/projects/${projectId}/sources/upload?filename=${encodeURIComponent(file.name)}`,
+      `/projects/${projectId}/sources/upload?filename=${encodeURIComponent(file.name)}&matched_reference=${matchedReference}`,
       { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }
     ),
   transcripts: (sourceId: string, offset = 0) =>

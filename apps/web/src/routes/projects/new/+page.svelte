@@ -1,27 +1,23 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { api, errorMessage, send } from '#lib/api/client.ts';
+  import { api, errorMessage } from '#lib/api/client.ts';
 
-  let reference = $state('');
-  let capabilities = $state<{ video_id: string; title?: string; metadata: string; replay: string; media: string; captions: string }>();
-  let referenceError = $state('');
-  async function inspect(event: SubmitEvent) {
-    event.preventDefault();
-    referenceError = '';
-    try { capabilities = await send('POST', '/references/youtube', {url:reference}); }
-    catch (cause) { referenceError = errorMessage(cause); }
-  }
+  let mode = $state<'file' | 'youtube'>('file');
+  let url = $state('');
   let name = $state('');
   let busy = $state(false);
   let error = $state('');
+  const isYouTube = $derived(mode === 'youtube');
 
   async function create(event: SubmitEvent) {
     event.preventDefault();
-    if (!name.trim() || busy) return;
+    if ((isYouTube ? !url.trim() : !name.trim()) || busy) return;
     busy = true;
     error = '';
     try {
-      const project = await api.createProject(name);
+      const project = isYouTube
+        ? await api.createYouTubeProject(url.trim(), name.trim())
+        : await api.createProject(name);
       await goto(`/projects/${project.id}`);
     } catch (cause) {
       error = errorMessage(cause);
@@ -37,28 +33,28 @@
 <div class="page-heading"><h1>New project</h1></div>
 <form class="panel create-panel stack" onsubmit={create}>
   <label class="field">
-    <span>Project name</span>
-    <input bind:value={name} placeholder="e.g. Interview highlights" required maxlength="120" />
+    <span>Video source</span>
+    <select bind:value={mode} disabled={busy}>
+      <option value="file">Local MP4</option>
+      <option value="youtube">YouTube link</option>
+    </select>
+  </label>
+  {#if isYouTube}
+    <label class="field">
+      <span>YouTube URL</span>
+      <input type="url" bind:value={url} placeholder="https://www.youtube.com/watch?v=…" required maxlength="500" disabled={busy} />
+    </label>
+    <p class="field-help">Import a timed transcript after creating the project to find moments you can open on YouTube.</p>
+  {/if}
+  <label class="field">
+    <span>{isYouTube ? 'Project name (optional)' : 'Project name'}</span>
+    <input bind:value={name} placeholder="e.g. Interview highlights" required={!isYouTube} maxlength="120" disabled={busy} />
   </label>
   {#if error}<p class="notice error" role="alert">{error}</p>{/if}
   <div class="actions">
     <a href="/" class="button">Cancel</a>
-    <button class="button primary" disabled={busy || !name.trim()}>
+    <button class="button primary" disabled={busy || (isYouTube ? !url.trim() : !name.trim())}>
       {busy ? 'Creating…' : 'Create project'}
     </button>
   </div>
 </form>
-
-<details class="panel reference">
-  <summary>Check a YouTube reference</summary>
-  <form class="stack" onsubmit={inspect}>
-    <label class="field"><span>YouTube URL</span><input type="url" required bind:value={reference} /></label>
-    <button class="button">Check capabilities</button>
-  </form>
-  {#if referenceError}<p class="notice error" role="alert">{referenceError}</p>{/if}
-  {#if capabilities}
-    <p><strong>{capabilities.title ?? capabilities.video_id}</strong></p>
-    <p class="muted">{capabilities.metadata} {capabilities.media} {capabilities.captions} {capabilities.replay}</p>
-  {/if}
-</details>
-<style>.reference { margin-top: 1rem; max-width: 37rem; } .reference form { margin-top: .65rem; }</style>
