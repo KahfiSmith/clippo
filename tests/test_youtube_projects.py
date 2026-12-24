@@ -8,8 +8,12 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
+from clippo.captions import CaptionStyle, Painter, Word
+from clippo.editor_render import graphics_file
+from clippo.youtube_generator import GenerateInput, document_for
 from clippo.youtube_heatmap import heatmap_moments
 
 from test_m1 import ffmpeg, fixture_video, get_port, headers, packaged_app, settings
@@ -134,6 +138,25 @@ def test_public_heatmap_ranks_and_bounds_moments():
     assert heatmap_moments('{"markers":[{"kind":"chapter"}]}', 45_000) == []
 
 
+def test_text_and_timed_subtitles_render_translucent_strips(tmp_path):
+    options = GenerateInput(
+        request_id=uuid4(), clips=[{"name": "Title test", "start_ms": 0, "end_ms": 1_000}],
+        title_overlay={"text": "Test title", "position": "center", "background_opacity": 60},
+    )
+    layer = document_for(options).layers[-1]
+    assert layer.kind == "text" and layer.y + layer.h / 2 == .5
+    image = tmp_path / "layer.png"
+    graphics_file(image, layer, 360, 72, {})
+    with Image.open(image) as strip:
+        assert strip.getpixel((0, 0)) == (0, 0, 0, 153)
+
+    style = CaptionStyle(transcript_id="test", y=.16, background_opacity=40)
+    painter = Painter([Word("Timed", 100, 900)], style, 360, 640)
+    frame = painter.paint(painter.state(500))
+    assert frame.getpixel((0, round(640 * .16))) == (0, 0, 0, 102)
+    assert frame.getpixel((0, 0)) == (0, 0, 0, 0)
+
+
 def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_video, tmp_path):
     chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
     if not chrome or not (settings.web_root / "200.html").is_file():
@@ -195,6 +218,12 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.get_by_label("Subtitles", exact=True).select_option(label="dialogue.srt")
         page.get_by_text("Subtitle styling", exact=True).click()
         page.get_by_label("Caption style").select_option("word-highlight")
+        page.get_by_label("Subtitle position").select_option("top")
+        page.get_by_label("Subtitle background opacity", exact=False).fill("40")
+        page.get_by_text("Title overlay", exact=True).click()
+        page.get_by_label("Title text").fill("Podcast highlight")
+        page.get_by_role("button", name="Use center strip").click()
+        expect(page.get_by_text("Podcast highlight", exact=True)).to_be_visible()
         expect(page.get_by_text("Caption preview", exact=True)).to_be_visible()
         with page.expect_request(lambda req: req.method == "POST" and req.url.endswith(generator)) as sent:
             page.get_by_role("button", name="Generate clips").click()
@@ -206,6 +235,11 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         document = client.get(f"/api/v1/clips/{clip['id']}/document").json()["document"]
         assert document["aspect"] == "9:16" and document["layers"][1]["anchor_x"] == 1
         assert document["captions"]["effect"] == "word-highlight"
+        assert document["captions"]["y"] == .16
+        assert document["captions"]["background_opacity"] == 40
+        title = document["layers"][2]
+        assert title["text"] == "Podcast highlight" and title["background_opacity"] == 60
+        assert title["y"] + title["h"] / 2 == .5
 
         request = sent.value.post_data_json
         replay = client.post(generator, headers=auth, json=request)
