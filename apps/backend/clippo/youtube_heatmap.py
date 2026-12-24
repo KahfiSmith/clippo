@@ -15,6 +15,39 @@ from .media import MAX_DURATION_MS
 MAX_PAGE_BYTES = 4 * 1024 * 1024
 MARKER_ARRAY = re.compile(r'"(?:markers|heatMarkers)"\s*:\s*(?=\[)')
 
+PLAYER_DETAILS = re.compile(r"\bytInitialPlayerResponse\s*=\s*(?=\{)")
+
+
+class VideoMetadata(BaseModel):
+    title: str
+    channel: str | None = None
+    duration_ms: int | None = None
+
+
+def video_metadata(page: str, video_id: str) -> VideoMetadata | None:
+    match = PLAYER_DETAILS.search(page)
+    if not match:
+        return None
+    try:
+        player, _ = json.JSONDecoder().raw_decode(page, match.end())
+    except (ValueError, RecursionError):
+        return None
+    details = player.get("videoDetails")
+    if not isinstance(details, dict) or details.get("videoId") != video_id:
+        return None
+    title, channel = details.get("title"), details.get("author")
+    if not isinstance(title, str) or not title.strip():
+        return None
+    try:
+        seconds = int(details.get("lengthSeconds", 0))
+    except (TypeError, ValueError, OverflowError):
+        seconds = 0
+    return VideoMetadata(
+        title=title.strip()[:250],
+        channel=(channel.strip()[:120] or None) if isinstance(channel, str) else None,
+        duration_ms=seconds * 1000 if 0 < seconds <= MAX_DURATION_MS // 1000 else None,
+    )
+
 
 class Moment(BaseModel):
     start_ms: int
@@ -25,6 +58,7 @@ class Moment(BaseModel):
 class HeatmapView(BaseModel):
     status: Literal["available", "no_markers", "unavailable"]
     moments: list[Moment]
+    video: VideoMetadata | None = None
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -94,4 +128,7 @@ def find_moments(video_id: str, duration_ms: int, *, padding_ms: int = 0, limit:
     except (URLError, HTTPException, OSError, ValueError):
         return HeatmapView(status="unavailable", moments=[])
     moments = heatmap_moments(page, duration_ms, padding_ms=padding_ms, limit=limit)
-    return HeatmapView(status="available" if moments else "no_markers", moments=moments)
+    return HeatmapView(
+        status="available" if moments else "no_markers", moments=moments,
+        video=video_metadata(page, video_id),
+    )
