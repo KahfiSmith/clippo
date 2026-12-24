@@ -116,7 +116,8 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
         browser.close()
 
 
-def test_public_heatmap_ranks_and_bounds_moments():
+@pytest.mark.parametrize("wrapped", [False, True], ids=["direct-markers", "wrapped-markers"])
+def test_public_heatmap_ranks_and_bounds_moments(wrapped):
     markers = [
         {"startMillis": "25000", "durationMillis": "5000", "intensityScoreNormalized": .95},
         {"startMillis": "30000", "durationMillis": "5000", "intensityScoreNormalized": .9},
@@ -124,7 +125,9 @@ def test_public_heatmap_ranks_and_bounds_moments():
         {"startMillis": "120000", "durationMillis": "5000", "intensityScoreNormalized": .1},
         {"startMillis": "-1", "durationMillis": "5000", "intensityScoreNormalized": 1},
     ]
-    video_data = {"markers": [{"heatMarkerRenderer": entry} for entry in markers]}
+    markers.extend([{"kind": "chapter"}, {"heatMarkerRenderer": None}])
+    rows = [{"heatMarkerRenderer": item} for item in markers] if wrapped else markers
+    video_data = {"markers": rows, "markersMetadata": {}}
     moments = heatmap_moments(json.dumps(video_data), 15_000)
     assert [(item.start_ms, item.end_ms, item.score) for item in moments] == [
         (20_000, 35_000, .95), (85_000, 100_000, .8),

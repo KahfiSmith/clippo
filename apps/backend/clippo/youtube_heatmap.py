@@ -54,9 +54,11 @@ def heatmap_moments(page: str, duration_ms: int) -> list[Moment]:
         except (ValueError, RecursionError):
             continue
         for row in rows[:10_000]:
-            if not isinstance(row, dict) or not isinstance(row.get("heatMarkerRenderer"), dict):
+            if not isinstance(row, dict):
                 continue
-            marker = row["heatMarkerRenderer"]
+            marker = row.get("heatMarkerRenderer", row)
+            if not isinstance(marker, dict):
+                continue
             try:
                 start = int(marker["startMillis"])
                 length = int(marker["durationMillis"])
