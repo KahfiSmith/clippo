@@ -7,9 +7,11 @@
   import BatchPanel from '#lib/BatchPanel.svelte';
   import CandidatePanel from '#lib/CandidatePanel.svelte';
   import TranscriptPanel from '#lib/TranscriptPanel.svelte';
+  import YouTubeGenerator from '#lib/YouTubeGenerator.svelte';
 
   let project = $state<ProjectDetail>();
   let file = $state<File>();
+  let generator: ReturnType<typeof YouTubeGenerator> | undefined = $state();
   let matchedReference = $state(false);
   let imported = $state<{sourceId: string; transcript: Transcript}>();
   let loadError = $state('');
@@ -215,11 +217,30 @@
   {#if loadError}<p class="notice error" role="alert">{loadError} <button class="button compact" onclick={refresh}>Retry</button></p>{/if}
   {#if actionError}<p class="notice error" role="alert">{actionError} <button class="button compact" onclick={reloadClip}>Reload project</button></p>{/if}
 
-  {#if watchUrl}
-    <div class="section-header youtube-source">
-      <a class="button" href={watchUrl} target="_blank" rel="noopener noreferrer">Watch source on YouTube</a>
-    </div>
+  {#if source && watchUrl}
+    {#key source.id}
+      <YouTubeGenerator
+        bind:this={generator} sourceId={source.id} {watchUrl} mediaReady={!!source.proxy_id}
+        mediaDuration={duration} hasAudio={source.metadata?.has_audio ?? false}
+        transcript={imported?.sourceId === source.id ? imported.transcript : undefined} onGenerated={refresh}
+      />
+    {/key}
   {/if}
+
+  {#snippet transcriptTools(sourceId: string, mediaReady: boolean)}
+    {#key sourceId}
+      <TranscriptPanel
+        {sourceId} {watchUrl} {mediaReady} onSeek={seek}
+        onImported={(transcript) => { imported = { sourceId, transcript }; }}
+      />
+      <CandidatePanel
+        {sourceId} {watchUrl} {mediaReady}
+        importedTranscript={imported?.sourceId === sourceId ? imported.transcript : undefined}
+        onPreview={previewCandidate} onAccepted={selectSavedClip}
+        onChoose={watchUrl ? (start, end) => generator?.addSuggestion(start, end) : undefined}
+      />
+    {/key}
+  {/snippet}
 
   {#if source?.proxy_id || watchUrl}
     <div class="editor-grid">
@@ -279,17 +300,14 @@
       {/if}
 
       {#if source}
-        {#key source.id}
-          <TranscriptPanel
-            sourceId={source.id} {watchUrl} mediaReady={!!source.proxy_id} onSeek={seek}
-            onImported={(transcript) => { imported = { sourceId: source.id, transcript }; }}
-          />
-          <CandidatePanel
-            sourceId={source.id} {watchUrl} mediaReady={!!source.proxy_id}
-            importedTranscript={imported?.sourceId === source.id ? imported.transcript : undefined}
-            onPreview={previewCandidate} onAccepted={selectSavedClip}
-          />
-        {/key}
+        {#if watchUrl}
+          <details class="transcript-tools">
+            <summary>Transcript tools</summary>
+            <div class="stack">{@render transcriptTools(source.id, !!source.proxy_id)}</div>
+          </details>
+        {:else}
+          {@render transcriptTools(source.id, !!source.proxy_id)}
+        {/if}
       {/if}
 
       {#if source?.proxy_id}
@@ -314,7 +332,7 @@
 
   {#if !source?.proxy_id}
     {#if canUpload}
-      <form class={['panel upload-panel stack', { 'youtube-upload': !!watchUrl }]} onsubmit={upload}>
+      <form id={watchUrl ? 'attach-video' : undefined} class={['panel upload-panel stack', { 'youtube-upload': !!watchUrl }]} onsubmit={upload}>
         <h2>{watchUrl ? 'Attach a matching video' : 'Import a video'}</h2>
         <p class="muted">{watchUrl
           ? 'Attach a local MP4 of the same video to edit and export your suggestions. Up to 8 GiB.'
@@ -340,7 +358,7 @@
         </div>
       </form>
     {:else if source && job}
-      <section class={['panel empty-state', { 'youtube-upload': !!watchUrl }]} aria-live="polite">
+      <section id={watchUrl ? 'attach-video' : undefined} class={['panel empty-state', { 'youtube-upload': !!watchUrl }]} aria-live="polite">
         {#if job.state !== 'cancelled'}<span class="spinner" aria-hidden="true"></span>{/if}
         <h2>{jobLabel(job)}</h2>
         <p class="muted">{source.name}</p>
@@ -351,7 +369,9 @@
 {/if}
 
 <style>
-  .youtube-source { margin-bottom: 1rem; }
+  .transcript-tools { grid-column: 1 / -1; }
+  .transcript-tools summary { cursor: pointer; padding: .55rem 0; }
+  .transcript-tools > div { margin-top: .45rem; }
   .youtube-upload { margin-top: 1rem; }
   .confirm { display: flex; align-items: baseline; gap: .55rem; font-size: .9rem; }
 </style>

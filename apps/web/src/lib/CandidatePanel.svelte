@@ -5,13 +5,14 @@
   import { timecode, youtubeTimestamp } from './format';
   type Result = components['schemas']['AnalysisResult'];
   type Run = components['schemas']['AnalysisView'];
-  let { sourceId, onPreview, onAccepted, watchUrl, mediaReady, importedTranscript }: {
+  let { sourceId, onPreview, onAccepted, watchUrl, mediaReady, importedTranscript, onChoose }: {
     sourceId: string;
     onPreview: (start: number, end: number) => void;
     onAccepted: (id: string) => Promise<void>;
     watchUrl?: string;
     mediaReady: boolean;
     importedTranscript?: Transcript;
+    onChoose?: (start: number, end: number) => void;
   } = $props();
   let savedTranscripts = $state<Transcript[]>([]);
   let transcript = $state('');
@@ -130,6 +131,9 @@
         <div class="actions">
           {#if watchUrl}
             <a class="button" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer">Open on YouTube</a>
+          {/if}
+          {#if onChoose}
+            <button class="button" onclick={() => onChoose?.(item.start_ms, item.end_ms)}>Use in generator</button>
           {/if}
           {#if item.clip_id}
             <a class="button" href="/editor/{item.clip_id}">Open editor</a>
