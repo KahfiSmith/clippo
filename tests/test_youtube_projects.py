@@ -1,4 +1,4 @@
-"""Verify transcript-first YouTube projects without fetching external media."""
+"""Verify YouTube timestamp review and rendering with authorized local media."""
 
 import json
 import os
@@ -17,6 +17,15 @@ from clippo.youtube_generator import GenerateInput, document_for
 from clippo.youtube_heatmap import heatmap_moments
 
 from test_m1 import ffmpeg, fixture_video, get_port, headers, packaged_app, settings
+
+
+def attach_reference(client, project_route, file, auth):
+    return client.post(
+        f"{project_route}/sources/upload",
+        params={"filename": file.name, "matched_reference": "true"},
+        headers={**auth, "Content-Type": "application/octet-stream"},
+        content=file.read_bytes(),
+    )
 
 
 def test_youtube_project_validates_url_and_can_be_purged(settings, tmp_path):
@@ -98,20 +107,22 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
             assert review.status_code == 409
 
             expect(page.get_by_label("Video file")).to_have_count(0)
-            page.get_by_role("button", name="Use in generator").first.click()
-            page.get_by_role("button", name="Generate clips").click()
-            page.get_by_label("Video file").set_input_files(fixture_video[0])
-            expect(page.get_by_role("button", name="Attach video")).to_be_disabled()
-            page.get_by_role("checkbox", name="I have permission", exact=False).check()
-            page.get_by_role("button", name="Attach video").click()
-            expect(page.get_by_text("The uploaded video ends before the end", exact=False)).to_be_visible()
-            expect(link).to_have_attribute("href", href)
+            expect(page.get_by_role("button", name="Generate clips")).to_have_count(0)
+            page.get_by_role("button", name="Add to moments").first.click()
+            expect(page.get_by_role("button", name="Copy timestamp")).to_be_visible()
 
-            page.get_by_label("Video file").set_input_files(source)
-            page.get_by_role("checkbox", name="I have permission", exact=False).check()
-            page.get_by_role("button", name="Attach video").click()
+            mismatch = attach_reference(client, project_route, fixture_video[0], auth)
+            assert mismatch.status_code == 202, mismatch.text
+            page.reload()
+            expect(page.get_by_text("The uploaded video ends before the end", exact=False)).to_be_visible()
+            expect(page.get_by_label("Video file")).to_have_count(0)
+
+            attached = attach_reference(client, project_route, source, auth)
+            assert attached.status_code == 202, attached.text
+            page.reload()
             expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible()
             assert client.get(project_route).json()["source"]["id"] == source_id
+            page.get_by_text("Transcript tools", exact=True).click()
             expect(link).to_have_attribute("href", href)
 
         page.get_by_role("button", name="Accept as clip").first.click()
@@ -176,11 +187,11 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         assert invalid_without_file.status_code == 409
 
         browser = playwright.chromium.launch(executable_path=chrome)
-        page = browser.new_page()
+        page = browser.new_page(permissions=["clipboard-read", "clipboard-write"])
         page.set_default_timeout(20_000)
         moments_url = f"{url}/api/v1/sources/{source_id}/youtube/moments?seconds=45"
         page.route(moments_url, lambda intercepted: intercepted.fulfill(
-            json={"status": "available", "moments": [{"start_ms": 500, "end_ms": 2900, "score": .92}]},
+            json={"status": "available", "moments": [{"start_ms": 1500, "end_ms": 2900, "score": .92}]},
         ))
         page.route(moments_url, lambda intercepted: intercepted.fulfill(
             json={"status": "no_markers", "moments": []},
@@ -190,24 +201,26 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.get_by_role("button", name="Find moments").click()
         expect(page.get_by_text("No Most Replayed moments", exact=False)).to_be_visible()
         page.get_by_text("Add timestamp", exact=True).click()
-        page.get_by_label("Start time (s)").fill("0.5")
+        page.get_by_label("Start time (s)").fill("1.5")
         page.get_by_label("End time (s)").fill("2.9")
         page.get_by_role("button", name="Add moment", exact=True).click()
         page.get_by_role("button", name="Find moments").click()
-        expect(page.get_by_role("link", name="Open moment on YouTube")).to_have_attribute(
-            "href", "https://www.youtube.com/watch?v=abcdefghijk&t=0s",
-        )
-        page.get_by_label("Layout", exact=True).select_option("split-right")
-        expect(page.get_by_text("Attach a matching MP4", exact=True)).to_have_count(0)
+        timestamp_url = "https://www.youtube.com/watch?v=abcdefghijk&t=1s"
+        expect(page.get_by_role("link", name="Open moment on YouTube")).to_have_attribute("href", timestamp_url)
+        page.get_by_role("button", name="Copy timestamp").click()
+        expect(page.get_by_role("status").filter(has_text="YouTube timestamp link copied.")).to_be_visible()
+        assert page.evaluate("navigator.clipboard.readText()") == timestamp_url
+        expect(page.get_by_role("button", name="Generate clips")).to_have_count(0)
+        expect(page.get_by_role("heading", name="Clip settings")).to_have_count(0)
         expect(page.get_by_label("Video file")).to_have_count(0)
-        page.get_by_role("button", name="Generate clips").click()
-        expect(page.get_by_label("Video file")).to_be_visible()
         assert client.get(route).json()["exports"] == []
-        page.get_by_label("Video file").set_input_files(fixture_video[0])
-        page.get_by_role("checkbox", name="I have permission", exact=False).check()
-        page.get_by_role("button", name="Attach video").click()
+
+        attached = attach_reference(client, route, fixture_video[0], auth)
+        assert attached.status_code == 202, attached.text
+        page.reload()
         expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible()
         expect(page.get_by_label("Video file")).to_have_count(0)
+        page.get_by_label("Layout", exact=True).select_option("split-right")
 
         page.get_by_text("Transcript tools", exact=True).click()
         page.get_by_label("Transcript file").set_input_files({
