@@ -93,16 +93,18 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
             review = client.patch(f"/api/v1/candidates/{first['id']}", headers=auth, json={"action": "accept"})
             assert review.status_code == 409
 
-            page.get_by_text("Attach a matching MP4", exact=True).click()
+            expect(page.get_by_label("Video file")).to_have_count(0)
+            page.get_by_role("button", name="Use in generator").first.click()
+            page.get_by_role("button", name="Generate clips").click()
             page.get_by_label("Video file").set_input_files(fixture_video[0])
             expect(page.get_by_role("button", name="Attach video")).to_be_disabled()
-            page.get_by_role("checkbox").check()
+            page.get_by_role("checkbox", name="I have permission", exact=False).check()
             page.get_by_role("button", name="Attach video").click()
             expect(page.get_by_text("The uploaded video ends before the end", exact=False)).to_be_visible()
             expect(link).to_have_attribute("href", href)
 
             page.get_by_label("Video file").set_input_files(source)
-            page.get_by_role("checkbox").check()
+            page.get_by_role("checkbox", name="I have permission", exact=False).check()
             page.get_by_role("button", name="Attach video").click()
             expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible()
             assert client.get(project_route).json()["source"]["id"] == source_id
@@ -176,12 +178,16 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
             "href", "https://www.youtube.com/watch?v=abcdefghijk&t=0s",
         )
         page.get_by_label("Layout", exact=True).select_option("split-right")
-        expect(page.get_by_role("button", name="Generate clips")).to_be_disabled()
-        page.get_by_text("Attach a matching MP4", exact=True).click()
+        expect(page.get_by_text("Attach a matching MP4", exact=True)).to_have_count(0)
+        expect(page.get_by_label("Video file")).to_have_count(0)
+        page.get_by_role("button", name="Generate clips").click()
+        expect(page.get_by_label("Video file")).to_be_visible()
+        assert client.get(route).json()["exports"] == []
         page.get_by_label("Video file").set_input_files(fixture_video[0])
         page.get_by_role("checkbox", name="I have permission", exact=False).check()
         page.get_by_role("button", name="Attach video").click()
         expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible()
+        expect(page.get_by_label("Video file")).to_have_count(0)
 
         page.get_by_text("Transcript tools", exact=True).click()
         page.get_by_label("Transcript file").set_input_files({
