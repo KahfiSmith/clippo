@@ -153,3 +153,37 @@ def open_engine(settings: Settings) -> Engine:
         connection.execute("PRAGMA journal_mode = WAL")
 
     return engine
+
+
+class Analysis(Base):
+    __tablename__ = "analyses"
+    __table_args__ = (UniqueConstraint("source_id", "request_key", name="analyses_request"),)
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"), index=True)
+    transcript_id: Mapped[str] = mapped_column(ForeignKey("transcripts.id"))
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"), unique=True)
+    algorithm: Mapped[str]
+    request_key: Mapped[str | None]
+    config: Mapped[dict] = mapped_column(JSON)
+    outcome: Mapped[str | None]
+    sampled: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[str] = mapped_column(default=timestamp)
+
+
+class Candidate(Base):
+    __tablename__ = "candidates"
+    __table_args__ = (UniqueConstraint("analysis_id", "rank", name="candidate_rank"),)
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analyses.id"))
+    rank: Mapped[int]
+    start_ms: Mapped[int]
+    end_ms: Mapped[int]
+    score: Mapped[float]
+    features: Mapped[dict] = mapped_column(JSON)
+    reasons: Mapped[list] = mapped_column(JSON)
+    excerpt: Mapped[str]
+    timing_quality: Mapped[str]
+    state: Mapped[str] = mapped_column(default="pending")
+    clip_id: Mapped[str | None] = mapped_column(ForeignKey("clips.id"))

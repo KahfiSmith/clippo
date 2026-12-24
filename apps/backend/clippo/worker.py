@@ -68,6 +68,14 @@ def update_lease(engine: Engine, claim: Claim, **values) -> None:
             raise LeaseLost
 
 
+def require_lease(db: Session, claim: Claim) -> Job:
+    job = db.get(Job, claim.job_id)
+    if (job is None or job.lease_token != claim.token or job.state != "running"
+            or job.lease_until <= int(time.time())):
+        raise LeaseLost
+    return job
+
+
 def file_hash(path: Path, heartbeat: Callable[[], None]) -> str:
     digest = hashlib.sha256()
     check_at = time.monotonic() + 4
@@ -126,10 +134,7 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
 
         with Session(engine) as db, db.begin():
             db.execute(text("BEGIN IMMEDIATE"))
-            job = db.get(Job, claim.job_id)
-            if (job.lease_token != claim.token or job.state != "running"
-                    or job.lease_until <= int(time.time())):
-                raise LeaseLost
+            job = require_lease(db, claim)
             db.add(output_asset)
             if importing:
                 db.add(Asset(id=claim.source_id, kind="sources", bytes=source_path.stat().st_size,
@@ -159,7 +164,13 @@ def work_once(engine: Engine, settings: Settings) -> bool:
     if claim is None:
         return False
     try:
-        run_job(engine, settings, claim)
+        if claim.kind == "analyze":
+            from .analysis import process
+            process(engine, claim, update_lease, require_lease)
+        elif claim.kind in ("import", "render"):
+            run_job(engine, settings, claim)
+        else:
+            raise MediaError("This job type is unavailable in the current build.")
     except LeaseLost:
         log.info("Job lease expired: %s", claim.job_id)
     except Exception as exc:

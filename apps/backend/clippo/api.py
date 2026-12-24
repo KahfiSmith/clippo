@@ -474,6 +474,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 name = f"{safe_name}.mp4"
             return FileResponse(path, media_type="video/mp4", filename=name)
 
+    from .analysis import register as register_analysis
+
+    register_analysis(api, engine)
     app.include_router(api)
 
     @app.get("/{path:path}", include_in_schema=False)
