@@ -115,7 +115,7 @@
         </details>
         <div class="actions">
           {#if item.clip_id}
-            <button class="button" onclick={() => item.clip_id && onAccepted(item.clip_id)}>Select saved clip</button>
+            <a class="button" href="/editor/{item.clip_id}">Open editor</a>
           {:else if item.state === 'rejected'}
             <button class="button" disabled={busy} onclick={() => review(item.id, 'reset')}>Restore suggestion</button>
           {:else}

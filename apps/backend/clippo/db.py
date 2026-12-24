@@ -187,3 +187,22 @@ class Candidate(Base):
     timing_quality: Mapped[str]
     state: Mapped[str] = mapped_column(default="pending")
     clip_id: Mapped[str | None] = mapped_column(ForeignKey("clips.id"))
+
+
+class EditorRevision(Base):
+    __tablename__ = "editor_revisions"
+
+    clip_id: Mapped[str] = mapped_column(ForeignKey("clips.id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    document: Mapped[dict] = mapped_column(JSON)
+
+
+class LibraryAsset(Base):
+    __tablename__ = "library_assets"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    kind: Mapped[str]
+    name: Mapped[str]
+    suffix: Mapped[str]
+    sha256: Mapped[str]
+    bytes: Mapped[int]

@@ -94,6 +94,8 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
     importing = claim.kind == "import"
     directory = "proxies" if importing else "exports"
     final = settings.media_path(directory, claim.token)
+    document = None
+    library = {}
     moved = False
     committed = False
 
@@ -109,6 +111,10 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                 start_ms = 0
             else:
                 item = db.scalars(select(Export).where(Export.job_id == claim.job_id)).one()
+                document = item.document
+                if document:
+                    from .editor import Document, assets_for
+                    library = assets_for(db, Document.model_validate(document))
                 start_ms = item.start_ms
                 duration_ms = item.end_ms - item.start_ms
                 facts = MediaFacts.model_validate(source.metadata_json)
@@ -127,7 +133,17 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
         # The encoder limits output bitrate. Reserve space for that bound plus headroom.
         settings.require_space(duration_ms * (300 if importing else 2100) + 8 * 1024**2)
         update_lease(engine, claim, stage="creating_proxy" if importing else "encoding")
-        transcode(source_path, stage, heartbeat, duration_ms, start_ms=start_ms, proxy=importing)
+        if document:
+            from .editor_render import render
+            paths = {}
+            for id, asset in library.items():
+                path = settings.media_path(asset.kind, id, asset.suffix)
+                if not path.is_file() or file_hash(path, heartbeat) != asset.sha256:
+                    raise MediaError("An editor asset is missing or has changed.")
+                paths[id] = path
+            render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths)
+        else:
+            transcode(source_path, stage, heartbeat, duration_ms, start_ms=start_ms, proxy=importing)
         update_lease(engine, claim, stage="verifying")
         validate_output(stage, heartbeat, facts, duration_ms)
         output_asset = Asset(id=claim.token, kind=directory, bytes=stage.stat().st_size)

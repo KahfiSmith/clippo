@@ -297,6 +297,58 @@ export interface paths {
         patch: operations["review_candidate_api_v1_candidates__id__patch"];
         trace?: never;
     };
+    "/api/v1/clips/{id}/document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** View Editor */
+        get: operations["view_editor_api_v1_clips__id__document_get"];
+        /** Save Editor */
+        put: operations["save_editor_api_v1_clips__id__document_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Image */
+        post: operations["upload_image_api_v1_library_images_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library Asset */
+        get: operations["library_asset_api_v1_library__id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -398,6 +450,28 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** Document */
+        Document: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Aspect
+             * @default 9:16
+             * @enum {string}
+             */
+            aspect: "9:16" | "16:9" | "1:1" | "4:5";
+            /**
+             * Background
+             * @default #000000
+             */
+            background: string;
+            /** Layers */
+            layers: components["schemas"]["Layer"][];
+        };
         /** EditInput */
         EditInput: {
             /** Name */
@@ -408,6 +482,42 @@ export interface components {
             end_ms: number;
             /** Expected Revision */
             expected_revision: number;
+        };
+        /** EditorInput */
+        EditorInput: {
+            /** Name */
+            name: string;
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+            /** Expected Revision */
+            expected_revision: number;
+            document: components["schemas"]["Document"];
+        };
+        /** EditorView */
+        EditorView: {
+            /** Name */
+            name: string;
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            document: components["schemas"]["Document"];
+            /** Proxy Id */
+            proxy_id: string;
+            /** Project Id */
+            project_id: string;
+            /** Source Id */
+            source_id: string;
+            /** Source Duration Ms */
+            source_duration_ms: number;
+            /** Persisted */
+            persisted: boolean;
         };
         /** ExportInput */
         ExportInput: {
@@ -455,6 +565,90 @@ export interface components {
             stage: string;
             /** Error */
             error: string | null;
+        };
+        /** Layer */
+        Layer: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "video" | "text" | "image";
+            /**
+             * X
+             * @default 0
+             */
+            x: number;
+            /**
+             * Y
+             * @default 0
+             */
+            y: number;
+            /**
+             * W
+             * @default 1
+             */
+            w: number;
+            /**
+             * H
+             * @default 1
+             */
+            h: number;
+            /**
+             * Fit
+             * @default cover
+             * @enum {string}
+             */
+            fit: "cover" | "contain";
+            /**
+             * Zoom
+             * @default 1
+             */
+            zoom: number;
+            /**
+             * Anchor X
+             * @default 0.5
+             */
+            anchor_x: number;
+            /**
+             * Anchor Y
+             * @default 0.5
+             */
+            anchor_y: number;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Color
+             * @default #FFFFFF
+             */
+            color: string;
+            /**
+             * Size
+             * @default 42
+             */
+            size: number;
+            /** Asset Id */
+            asset_id?: string | null;
+            /**
+             * Start Ms
+             * @default 0
+             */
+            start_ms: number;
+            /** End Ms */
+            end_ms?: number | null;
+        };
+        /** LibraryView */
+        LibraryView: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
         };
         /** MediaFacts */
         MediaFacts: {
@@ -1330,6 +1524,136 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CandidateView"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    view_editor_api_v1_clips__id__document_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditorView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_editor_api_v1_clips__id__document_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditorInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditorView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_image_api_v1_library_images_post: {
+        parameters: {
+            query?: {
+                filename?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_asset_api_v1_library__id__content_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

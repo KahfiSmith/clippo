@@ -228,7 +228,7 @@
       <section class="panel stack trim-panel">
         <div class="section-header">
           <h2>{selected ? 'Edit clip' : 'New clip'}</h2>
-          {#if selected}<button type="button" class="button compact" disabled={!!busy} onclick={() => loadTrim()}>New clip</button>{/if}
+          {#if selected}<div class="actions"><a class="button compact" href="/editor/{selected.id}">Open editor</a><button type="button" class="button compact" disabled={!!busy} onclick={() => loadTrim()}>New clip</button></div>{/if}
         </div>
         {#if project.clips.length}
           <label class="field">

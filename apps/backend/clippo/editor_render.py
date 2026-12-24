@@ -1,0 +1,86 @@
+"""Build a bounded FFmpeg composition from an editor snapshot."""
+
+from tempfile import TemporaryDirectory
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+from .editor import ASPECTS, Document
+from .media import MP4_INPUT, run_media
+
+
+def rect(layer, width, height):
+    left, top = round(layer.x * width / 2) * 2, round(layer.y * height / 2) * 2
+    right, bottom = round((layer.x + layer.w) * width / 2) * 2, round((layer.y + layer.h) * height / 2) * 2
+    return left, top, right - left, bottom - top
+
+
+def graphics_file(file, layer, w, h, images):
+    if layer.kind == "image":
+        with Image.open(images[layer.asset_id]) as source:
+            image = source.convert("RGBA")
+            if layer.fit == "cover":
+                result = ImageOps.fit(image, (w, h), centering=(layer.anchor_x, layer.anchor_y))
+            else:
+                result = Image.new("RGBA", (w, h))
+                thumb = ImageOps.contain(image, (w, h))
+                result.paste(thumb, ((w - thumb.width) // 2, (h - thumb.height) // 2))
+    else:
+        result = Image.new("RGBA", (w, h))
+        draw = ImageDraw.Draw(result)
+        size = max(10, min(layer.size, h // 2, int(w / max(1, len(layer.text)) * 1.55)))
+        draw.text((w // 2, h // 2), layer.text, fill=layer.color, font=ImageFont.load_default(size), anchor="mm")
+    result.save(file, compress_level=1)
+
+
+def render(source, output, heartbeat, start_ms, duration_ms, data, images, caption_track=None):
+    document = Document.model_validate(data)
+    width, height = ASPECTS[document.aspect]
+    with TemporaryDirectory(prefix="composition-", dir=output.parent) as temporary:
+        args = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-n",
+            "-filter_complex_threads", "1", "-ss", f"{start_ms / 1000:.3f}",
+            *MP4_INPUT, "-threads", "2", "-i", str(source),
+        ]
+        graph = [f"color=c=0x{document.background[1:]}:s={width}x{height}:r=30[base]"]
+        video_count = sum(layer.kind == "video" for layer in document.layers)
+        branches = "".join(f"[video{i}]" for i in range(video_count))
+        graph.append("[0:v:0]fps=30" + (f",split={video_count}" if video_count > 1 else "") + branches)
+        background, video_index, input_index = "base", 0, 1
+        for index, layer in enumerate(document.layers):
+            left, top, w, h = rect(layer, width, height)
+            foreground = f"layer{index}"
+            result = f"canvas{index}"
+            enable = ""
+            if layer.kind == "video":
+                style = "increase" if layer.fit == "cover" else "decrease"
+                scaled_w, scaled_h = max(2, round(w * layer.zoom / 2) * 2), max(2, round(h * layer.zoom / 2) * 2)
+                graph.append(
+                    f"[video{video_index}]scale={scaled_w}:{scaled_h}:force_original_aspect_ratio={style}:"
+                    f"force_divisible_by=2:reset_sar=1,crop=w='min(iw,{w})':h='min(ih,{h})':"
+                    f"x='(iw-ow)*{layer.anchor_x}':y='(ih-oh)*{layer.anchor_y}'[{foreground}]"
+                )
+                video_index += 1
+                x, y = f"{left}+({w}-overlay_w)*{layer.anchor_x}", f"{top}+({h}-overlay_h)*{layer.anchor_y}"
+            else:
+                file = Path(temporary) / f"layer-{index}.png"
+                graphics_file(file, layer, w, h, images)
+                args.extend(["-loop", "1", "-framerate", "30", "-i", str(file)])
+                foreground = f"{input_index}:v:0"
+                input_index += 1
+                x, y = str(left), str(top)
+                start, stop = layer.start_ms / 1000, min(layer.end_ms or duration_ms, duration_ms) / 1000
+                enable = f":enable='gte(t,{start})*lt(t,{stop})'"
+            graph.append(f"[{background}][{foreground}]overlay=x='{x}':y='{y}':eof_action=pass{enable}[{result}]")
+            background = result
+        if caption_track is not None:
+            args.extend(["-f", "concat", "-safe", "0", "-i", str(caption_track(Path(temporary), width, height))])
+            graph.append(f"[{background}][{input_index}:v:0]overlay=0:0:eof_action=pass[captions]")
+            background = "captions"
+        run_media([
+            *args, "-filter_complex", ";".join(graph), "-map", f"[{background}]",
+            "-map", "0:a:0?", "-map_metadata", "-1", "-t", f"{duration_ms / 1000:.3f}",
+            "-c:v", "libx264", "-threads:v", "2", "-preset", "veryfast", "-crf", "20",
+            "-maxrate", "16M", "-bufsize", "32M", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output),
+        ], heartbeat, max(120, min(7200, duration_ms // 1000 * 8)))

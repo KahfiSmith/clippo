@@ -27,6 +27,7 @@ from .db import (
     Asset, Clip, Export, Job, Project, Source, Transcript, TranscriptSegment,
     TranscriptWord, new_id, open_engine,
 )
+from .editor import snapshot
 from .storage import MAX_UPLOAD, Settings, StorageError
 from .transcript_store import save_version
 from .transcripts import MAX_SEGMENTS, MAX_TRANSCRIPT_BYTES, TranscriptError, TranscriptFormat, parse_transcript
@@ -441,7 +442,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             db.flush()
             item = Export(
                 clip_id=clip.id, job_id=job.id, name=clip.name, revision=clip.revision,
-                start_ms=clip.start_ms, end_ms=clip.end_ms,
+                start_ms=clip.start_ms, end_ms=clip.end_ms, document=snapshot(db, clip),
             )
             db.add(item)
             db.flush()
@@ -480,6 +481,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_analysis(api, engine)
     register_review(api, engine)
+    from .editor import register as register_editor
+
+    register_editor(api, engine, settings)
     app.include_router(api)
 
     @app.get("/{path:path}", include_in_schema=False)
@@ -490,7 +494,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(404, "not_found", "This item could not be found.")
         if file.is_file():
             return FileResponse(file)
-        if path and not re.fullmatch(r"projects/(?:new|[a-f0-9-]{36})/?", path):
+        if path and not re.fullmatch(r"(?:projects/(?:new|[a-f0-9-]{36})|editor/[a-f0-9-]{36})/?", path):
             raise ApiError(404, "not_found", "This page could not be found.")
         shell = root / "200.html"
         if shell.is_file():
