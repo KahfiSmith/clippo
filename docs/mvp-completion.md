@@ -1,10 +1,10 @@
 # MVP Completion
 
-**Status** Approved for implementation. The intended handoff is one runnable web application for product-owner testing after engineering verification of the remaining milestones.
+**Status** Integrated local build verified and ready for product-owner testing. The intended handoff is one runnable web application for product-owner testing after engineering verification of the remaining milestones.
 
-## Current Baseline
+## Starting Baseline
 
-The current web build covers local video import, preview, saved manual trim, and MP4 export. Transcript import supports SRT, WebVTT, and Clippo JSON, with version selection and cue seeking. These cover M1 and FR-04 of M2. Automatic suggestions, the full editor, caption rendering, reusable templates, batch export, and release hardening remain ahead. [PRD release gates](../PRD.md#3-requirements-and-release-gates)
+The starting web build covered local video import, preview, saved manual trim, and MP4 export. Transcript import supports SRT, WebVTT, and Clippo JSON, with version selection and cue seeking. These cover M1 and FR-04 of M2. Automatic suggestions, the full editor, caption rendering, reusable templates, batch export, and release hardening were the remaining work in this plan. [PRD release gates](../PRD.md#3-requirements-and-release-gates)
 
 ## Delivery Scope
 
@@ -30,3 +30,5 @@ The current web build covers local video import, preview, saved manual trim, and
 Exercise the packaged web app from a clean database and verify upgrading an existing one. The primary Playwright workflow imports a long-form fixture and transcript, reviews candidates, edits a clip, applies a template, and downloads multiple exports. FFprobe and decoded frame checks verify playability, aspect ratio, audio sync, and caption output. Additional tests cover failures, revision conflicts, cancellation, restart, and storage recovery.
 
 Use a synthetic 50-minute timeline for repeatable benchmarks and an authorized recording and transcript when available for editorial evaluation. Record measured runtime and known limits. Provide one local build, one setup command, and linked verification evidence for the product owner's first manual test.
+
+See [MVP evidence](mvp-evidence.md) for measured results and provider limits.

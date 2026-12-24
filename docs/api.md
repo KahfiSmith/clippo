@@ -33,6 +33,21 @@ The import returns `201` for a new version or `200` for a matching existing vers
 
 See [the M2 spec](specs/m2-transcript-import/01-spec.md) for the Clippo JSON schema, timestamp policy, and size limits.
 
+## Ranking and Candidate Review
+
+- `POST /sources/{id}/analyses` captures a transcript version and ranking settings. An `Idempotency-Key` can reuse an identical request.
+- `GET /sources/{id}/analyses` lists runs and `GET /analyses/{id}/candidates` returns their candidates and job status.
+- `PATCH /candidates/{id}` accepts, rejects, or restores a suggestion. Accepting the same candidate again returns its existing clip ID.
+
+## Editor, Templates, and Exports
+
+- `GET|PUT /clips/{id}/document` reads or saves a complete editor document with an expected revision. Manual trim clients can continue using `/clips/{id}/editor`.
+- `GET /clips/{id}/caption-frame` returns the shared raster layer for a saved frame. `GET /clips/{id}/caption-file` downloads plain text captions.
+- `/templates` provides CRUD, JSON and portable asset bundles, and batch application. An apply request can preview the result before saving it.
+- `POST /exports/batch` captures the requested clip revisions and places independent jobs in the persistent queue.
+- `GET /jobs/events` streams activity snapshots. `POST /jobs/{id}/cancel` and `POST /jobs/{id}/retry` control eligible jobs.
+- `GET /diagnostics` reports local capabilities. `GET|POST /storage/cleanup` previews and removes eligible orphan renders using a matching preview stamp.
+
 Regenerate the TypeScript contract after changing API schemas.
 
 ```sh

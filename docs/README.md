@@ -9,7 +9,9 @@ Clippo is a local-first app for turning long videos into editable, exportable cl
 - [Security](security.md) — trust boundaries and planned controls.
 - [Development Conventions](conventions.md) — media time, fixtures, and verification.
 - [Architecture Decision Records](adr/README.md) — design decisions and their status.
-- [MVP Completion](mvp-completion.md) — remaining scope and end-to-end handoff gates.
+- [MVP Completion](mvp-completion.md) — scope and end-to-end handoff gates.
+- [MVP Evidence](mvp-evidence.md) — integrated browser, render, and recovery checks.
+- [Local Operations](operations.md) — queue controls, cleanup, backup, and restore.
 
 ## Spec-Driven Development
 

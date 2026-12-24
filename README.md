@@ -1,17 +1,33 @@
 # Clippo
 
-Clippo is a local-first video clipper. The first web milestone imports a local source, generates a seekable preview, saves manual cuts, and exports H.264 MP4 from the original.
+Clippo is a local-first web app for turning prerecorded videos into editable short clips. Import an authorized recording and transcript, review suggested moments, edit the layout and captions, and export clips individually or in batches.
 
 ## Run locally
 
-Install Python 3.12 or newer with [uv](https://docs.astral.sh/uv/), Node.js 22 or newer with pnpm 10, and FFmpeg with FFprobe, libx264, and the scale filter's `reset_sar` option. The tested versions are recorded in the [M1 verification log](docs/specs/m1-manual-clipping/05-evidence.md).
+Install Python 3.12 or newer with [uv](https://docs.astral.sh/uv/), Node.js 22.17 or newer with pnpm 10, and FFmpeg with FFprobe, libx264, and the scale filter's `reset_sar` option. The tested environment is in the [MVP evidence](docs/mvp-evidence.md).
 
 ```sh
-./scripts/dev.sh
+./scripts/dev.sh built
 ```
 
-Open <http://127.0.0.1:5173>. To serve the built SvelteKit app directly from FastAPI, run `./scripts/dev.sh built` and open <http://127.0.0.1:8765>. Both commands install pinned dependencies, apply migrations, and start the separate media worker. Process video only from sources you have permission to use.
+Open <http://127.0.0.1:8765>. The launcher installs locked dependencies, applies migrations, and starts the loopback API and media worker. Use `./scripts/dev.sh` for the Vite development server. Set `CLIPPO_STORAGE` to choose a different local data directory.
 
-Projects, managed originals, proxies, and exports are stored in `storage/`. Set `CLIPPO_STORAGE` to use a different local directory. The runtime processes media locally.
+## First test
 
-Start with [docs](docs/README.md), the [manual clipping specification](docs/specs/m1-manual-clipping/01-spec.md), or the [full product blueprint](PRD.md).
+1. Create a project and import an authorized MP4.
+2. Import an SRT, WebVTT, or Clippo JSON transcript. Open **Suggested clips**, choose the transcript, and select **Find clips**.
+3. Preview and accept candidates. Open a saved clip's editor to set framing, layer text or images, and choose a caption effect.
+4. Save a reusable template from the editor. Select multiple clips on the project page, preview and apply the template, then select **Export selected**.
+5. Open **Exports** to track jobs and download completed files.
+
+## Optional providers
+
+For offline ASR, set `CLIPPO_ASR_MODEL` to a local Faster Whisper model directory with its tokenizer and config files. Restart the launcher to install the optional dependency. The transcript panel exposes transcription when the model is available. [Faster Whisper documentation](https://github.com/SYSTRAN/faster-whisper)
+
+Set `CLIPPO_YOUTUBE_API_KEY` only if you want to look up reference metadata. The local recording and transcript remain the inputs to clipping. The reference inspector reports replay as unavailable for the configured provider. [YouTube Data API videos resource](https://developers.google.com/youtube/data/reference/rest/v3/videos)
+
+## Verification and recovery
+
+Run `./scripts/verify.sh` to check the OpenAPI client, build the frontend, and run the backend and packaged browser suite. The browser tests use Chrome or Chromium.
+
+Use [the local operations guide](docs/operations.md) for queue controls, cleanup, and backup. See [documentation](docs/README.md), the [completion plan](docs/mvp-completion.md), and the [full PRD](PRD.md).
