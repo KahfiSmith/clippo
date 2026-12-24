@@ -90,6 +90,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/transcripts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Transcripts */
+        get: operations["list_transcripts_api_v1_sources__source_id__transcripts_get"];
+        put?: never;
+        /** Upload Transcript */
+        post: operations["upload_transcript_api_v1_sources__source_id__transcripts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transcripts/{transcript_id}/segments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Transcript Segments */
+        get: operations["list_transcript_segments_api_v1_transcripts__transcript_id__segments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/transcripts/{transcript_id}/segments/{ordinal}/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Transcript Words */
+        get: operations["list_transcript_words_api_v1_transcripts__transcript_id__segments__ordinal__words_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{source_id}/clips": {
         parameters: {
             query?: never;
@@ -325,6 +377,89 @@ export interface components {
             proxy_id: string | null;
             job: components["schemas"]["JobView"];
         };
+        /** TranscriptPage */
+        TranscriptPage: {
+            /** Items */
+            items: components["schemas"]["TranscriptView"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** TranscriptSegmentPage */
+        TranscriptSegmentPage: {
+            /** Items */
+            items: components["schemas"]["TranscriptSegmentView"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** TranscriptSegmentView */
+        TranscriptSegmentView: {
+            /** Ordinal */
+            ordinal: number;
+            /** Text */
+            text: string;
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+            /** Word Count */
+            word_count: number;
+            /** Estimated Word Count */
+            estimated_word_count: number;
+        };
+        /** TranscriptView */
+        TranscriptView: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: number;
+            /** Name */
+            name: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "srt" | "vtt" | "json";
+            /** Language */
+            language: string | null;
+            /** Created At */
+            created_at: string;
+            /** Segment Count */
+            segment_count: number;
+            /** Word Count */
+            word_count: number;
+            /** Estimated Word Count */
+            estimated_word_count: number;
+            /**
+             * Timing Quality
+             * @enum {string}
+             */
+            timing_quality: "provided" | "estimated" | "mixed";
+            /** Has Overlaps */
+            has_overlaps: boolean;
+        };
+        /** TranscriptWordPage */
+        TranscriptWordPage: {
+            /** Items */
+            items: components["schemas"]["TranscriptWordView"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** TranscriptWordView */
+        TranscriptWordView: {
+            /** Ordinal */
+            ordinal: number;
+            /** Text */
+            text: string;
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "provided" | "estimated";
+        };
         /** TrimInput */
         TrimInput: {
             /** Name */
@@ -515,6 +650,157 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_transcripts_api_v1_sources__source_id__transcripts_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_transcript_api_v1_sources__source_id__transcripts_post: {
+        parameters: {
+            query: {
+                filename: string;
+                format: "srt" | "vtt" | "json";
+                language?: string;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Existing identical transcript */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptView"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_transcript_segments_api_v1_transcripts__transcript_id__segments_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                transcript_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptSegmentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_transcript_words_api_v1_transcripts__transcript_id__segments__ordinal__words_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                transcript_id: string;
+                ordinal: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptWordPage"];
                 };
             };
             /** @description Validation Error */

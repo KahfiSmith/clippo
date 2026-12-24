@@ -1,7 +1,8 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from typing import Annotated
+
+from .transcripts import TranscriptFormat, WordQuality
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -86,3 +87,56 @@ class ImportReceipt(BaseModel):
 
 class SessionView(BaseModel):
     nonce: str
+
+
+TimingQuality = Literal["provided", "estimated", "mixed"]
+
+
+class TranscriptView(BaseModel):
+    id: str
+    version: int
+    name: str
+    format: TranscriptFormat
+    language: str | None
+    created_at: str
+    segment_count: int
+    word_count: int
+    estimated_word_count: int
+    timing_quality: TimingQuality
+    has_overlaps: bool
+
+
+class TranscriptPage(BaseModel):
+    items: list[TranscriptView]
+    next_offset: int | None
+
+
+class TranscriptSegmentView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    ordinal: int
+    text: str
+    start_ms: int
+    end_ms: int
+    word_count: int
+    estimated_word_count: int
+
+
+class TranscriptSegmentPage(BaseModel):
+    items: list[TranscriptSegmentView]
+    next_offset: int | None
+
+
+class TranscriptWordView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    ordinal: int
+    text: str
+    start_ms: int
+    end_ms: int
+    quality: WordQuality
+
+
+class TranscriptWordPage(BaseModel):
+    items: list[TranscriptWordView]
+    next_offset: int | None

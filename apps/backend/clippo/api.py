@@ -1,26 +1,41 @@
 """Local-only API and production web entry point."""
 
 import errno
+import hashlib
 import hmac
 import re
 import secrets
+import sqlite3
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
 import anyio
-from fastapi import APIRouter, FastAPI, Query, Request, Response
+from fastapi import APIRouter, FastAPI, Path as PathParam, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import ClientDisconnect
 
 from . import contracts as c
-from .db import Asset, Clip, Export, Job, Project, Source, new_id, open_engine
+from .db import (
+    Asset, Clip, Export, Job, Project, Source, Transcript, TranscriptSegment,
+    TranscriptWord, new_id, open_engine,
+)
 from .storage import MAX_UPLOAD, Settings, StorageError
+from .transcript_store import save_version
+from .transcripts import MAX_SEGMENTS, MAX_TRANSCRIPT_BYTES, TranscriptError, TranscriptFormat, parse_transcript
+
+BINARY_UPLOAD = {"requestBody": {"required": True, "content": {
+    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+}}}
+Offset = Annotated[int, Query(ge=0, le=2_147_483_647)]
+PageLimit = Annotated[int, Query(ge=1, le=100)]
 
 
 class ApiError(Exception):
@@ -43,6 +58,54 @@ def required(db: Session, model, id_: str):
     if item is None:
         raise ApiError(404, "not_found", "This item could not be found.")
     return item
+
+
+def binary_upload_length(request: Request, limit: int, label: str, max_size: str) -> int:
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise ApiError(415, "invalid_upload", f"Send a {label} with application/octet-stream.")
+    raw_length = request.headers.get("content-length", "")
+    if not re.fullmatch(r"[0-9]{1,12}", raw_length):
+        raise ApiError(411, "length_required", f"The {label} size is required.")
+    size = int(raw_length)
+    if not 0 < size <= limit:
+        raise ApiError(413, "invalid_size", f"Choose a non-empty {label} no larger than {max_size}.")
+    return size
+
+
+async def binary_upload_blocks(request: Request, length: int) -> AsyncIterator[bytes]:
+    size = 0
+    try:
+        async for block in request.stream():
+            size += len(block)
+            if size > length:
+                raise ApiError(413, "invalid_size", "The upload exceeds its stated size.")
+            yield block
+    except ClientDisconnect as exc:
+        raise ApiError(400, "incomplete_upload", "The upload was interrupted.") from exc
+    if size != length:
+        raise ApiError(400, "incomplete_upload", "The upload stopped before the file was complete.")
+
+
+def transcript_view(item: Transcript) -> c.TranscriptView:
+    if not item.estimated_word_count:
+        quality = "provided"
+    elif item.estimated_word_count == item.word_count:
+        quality = "estimated"
+    else:
+        quality = "mixed"
+    return c.TranscriptView(
+        id=item.id, version=item.version, name=item.name, format=item.format,
+        language=item.language or None, created_at=item.created_at,
+        segment_count=item.segment_count, word_count=item.word_count,
+        estimated_word_count=item.estimated_word_count, timing_quality=quality,
+        has_overlaps=item.has_overlaps,
+    )
+
+
+def ready_source_duration(source: Source) -> int:
+    if source.metadata_json is None or source.proxy_id is None:
+        raise ApiError(409, "source_not_ready", "Wait for the source preview to finish.")
+    return source.metadata_json["duration_ms"]
 
 
 def current_source(db: Session, project_id: str) -> Source | None:
@@ -73,9 +136,7 @@ def export_view(db: Session, item: Export) -> c.ExportView:
 
 
 def check_trim(source: Source, values: c.TrimInput) -> None:
-    if source.metadata_json is None or source.proxy_id is None:
-        raise ApiError(409, "source_not_ready", "Wait for the source preview to finish.")
-    duration = source.metadata_json["duration_ms"]
+    duration = ready_source_duration(source)
     if not values.start_ms < values.end_ms <= duration:
         raise ApiError(422, "invalid_trim", "The trim must be within the source duration.")
     if values.end_ms - values.start_ms < 100:
@@ -210,42 +271,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise
 
     @api.post("/projects/{project_id}/sources/upload", status_code=202, response_model=c.ImportReceipt,
-              openapi_extra={"requestBody": {"required": True, "content": {
-                  "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
-              }}})
+              openapi_extra=BINARY_UPLOAD)
     async def upload_source(
         project_id: str,
         request: Request,
         filename: Annotated[str, Query(min_length=1, max_length=255)],
     ):
-        if request.headers.get("content-type") != "application/octet-stream":
-            raise ApiError(415, "invalid_upload", "Send a video with application/octet-stream.")
         if not filename.strip() or any(ord(char) < 32 for char in filename):
             raise ApiError(422, "invalid_filename", "Choose a video with a valid filename.")
-        raw_length = request.headers.get("content-length", "")
-        if not re.fullmatch(r"[0-9]{1,12}", raw_length):
-            raise ApiError(411, "length_required", "The video size is required.")
-        limit = int(raw_length)
-        if not 0 < limit <= MAX_UPLOAD:
-            raise ApiError(413, "invalid_size", "Choose a non-empty video no larger than 8 GiB.")
+        limit = binary_upload_length(request, MAX_UPLOAD, "video", "8 GiB")
         with Session(engine) as db:
             check_import_slot(db, project_id)
         settings.require_space(limit)
         source_id = new_id()
         stage = settings.media_path("temp", source_id, ".upload")
-        size = 0
         try:
             async with await anyio.open_file(stage, "xb") as output:
-                async for block in request.stream():
-                    size += len(block)
-                    if size > limit:
-                        raise ApiError(413, "invalid_size", "The uploaded video exceeds its stated size.")
+                async for block in binary_upload_blocks(request, limit):
                     await output.write(block)
-            if size != limit:
-                raise ApiError(400, "incomplete_upload", "The upload stopped before the video was complete.")
             return await run_in_threadpool(commit_upload, project_id, source_id, filename.strip(), stage)
-        except ClientDisconnect as exc:
-            raise ApiError(400, "incomplete_upload", "The upload was interrupted.") from exc
         except OSError as exc:
             if exc.errno == errno.ENOSPC:
                 raise StorageError("Free up disk space in Clippo storage and try again.") from exc
@@ -258,6 +302,103 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with Session(engine) as db:
             db.execute(text("BEGIN"))
             return source_view(db, required(db, Source, source_id))
+
+    def import_transcript(
+        source_id: str, filename: str, format_: TranscriptFormat, language: str,
+        payload: bytearray, duration: int,
+    ) -> tuple[c.TranscriptView, bool]:
+        try:
+            parsed = parse_transcript(payload, format_, duration)
+        except TranscriptError as exc:
+            raise ApiError(422, "invalid_transcript", str(exc)) from exc
+        digest = hashlib.sha256(payload).hexdigest()
+        try:
+            with Session(engine) as db, db.begin():
+                db.execute(text("BEGIN IMMEDIATE"))
+                if ready_source_duration(required(db, Source, source_id)) != duration:
+                    raise ApiError(409, "source_changed", "Reload the source before importing the transcript.")
+                item, created = save_version(db, source_id, filename, format_, digest, language, parsed)
+                return transcript_view(item), created
+        except OperationalError as exc:
+            if getattr(exc.orig, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL:
+                raise StorageError("Free up disk space in Clippo storage and try again.") from exc
+            raise
+
+    @api.post(
+        "/sources/{source_id}/transcripts", response_model=c.TranscriptView, status_code=201,
+        responses={200: {"model": c.TranscriptView, "description": "Existing identical transcript"}},
+        openapi_extra=BINARY_UPLOAD,
+    )
+    async def upload_transcript(
+        source_id: str, request: Request, response: Response,
+        filename: Annotated[str, Query(min_length=1, max_length=255)],
+        format: TranscriptFormat,
+        language: Annotated[str, Query(max_length=35, pattern=r"^(?:[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*)?$")] = "",
+    ):
+        if not filename.strip() or any(ord(char) < 32 for char in filename):
+            raise ApiError(422, "invalid_filename", "Choose a transcript with a valid filename.")
+        size = binary_upload_length(request, MAX_TRANSCRIPT_BYTES, "transcript", "2 MiB")
+        with Session(engine) as db:
+            duration = ready_source_duration(required(db, Source, source_id))
+        payload = bytearray()
+        async for block in binary_upload_blocks(request, size):
+            payload.extend(block)
+        result, created = await run_in_threadpool(
+            import_transcript, source_id, filename.strip(), format, language.lower(), payload, duration,
+        )
+        if not created:
+            response.status_code = 200
+        return result
+
+    @api.get("/sources/{source_id}/transcripts", response_model=c.TranscriptPage)
+    def list_transcripts(source_id: str, offset: Offset = 0, limit: PageLimit = 20):
+        with Session(engine) as db:
+            required(db, Source, source_id)
+            rows = db.scalars(
+                select(Transcript).where(Transcript.source_id == source_id)
+                .order_by(Transcript.version.desc()).offset(offset).limit(limit + 1)
+            ).all()
+            return c.TranscriptPage(
+                items=[transcript_view(item) for item in rows[:limit]],
+                next_offset=offset + limit if len(rows) > limit else None,
+            )
+
+    @api.get("/transcripts/{transcript_id}/segments", response_model=c.TranscriptSegmentPage)
+    def list_transcript_segments(transcript_id: str, offset: Offset = 0, limit: PageLimit = 50):
+        with Session(engine) as db:
+            transcript = required(db, Transcript, transcript_id)
+            rows = db.scalars(
+                select(TranscriptSegment).where(
+                    TranscriptSegment.transcript_id == transcript.id, TranscriptSegment.ordinal >= offset,
+                ).order_by(TranscriptSegment.ordinal).limit(limit)
+            ).all()
+            return c.TranscriptSegmentPage(
+                items=[c.TranscriptSegmentView.model_validate(item) for item in rows],
+                next_offset=offset + limit if offset + limit < transcript.segment_count else None,
+            )
+
+    @api.get(
+        "/transcripts/{transcript_id}/segments/{ordinal}/words", response_model=c.TranscriptWordPage,
+    )
+    def list_transcript_words(
+        transcript_id: str, ordinal: Annotated[int, PathParam(ge=0, lt=MAX_SEGMENTS)],
+        offset: Offset = 0, limit: PageLimit = 50,
+    ):
+        with Session(engine) as db:
+            segment = db.scalar(select(TranscriptSegment).filter_by(
+                transcript_id=transcript_id, ordinal=ordinal,
+            ))
+            if segment is None:
+                raise ApiError(404, "not_found", "This cue could not be found.")
+            rows = db.scalars(
+                select(TranscriptWord).where(
+                    TranscriptWord.segment_id == segment.id, TranscriptWord.ordinal >= offset,
+                ).order_by(TranscriptWord.ordinal).limit(limit)
+            ).all()
+            return c.TranscriptWordPage(
+                items=[c.TranscriptWordView.model_validate(item) for item in rows],
+                next_offset=offset + limit if offset + limit < segment.word_count else None,
+            )
 
     @api.post("/sources/{source_id}/clips", response_model=c.ClipView, status_code=201)
     def create_clip(source_id: str, values: c.TrimInput):
