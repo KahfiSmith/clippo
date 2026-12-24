@@ -6,6 +6,10 @@ export type ProjectDetail = Schema['ProjectView'];
 export type Clip = Schema['ClipView'];
 export type Trim = Schema['TrimInput'];
 export type Job = Schema['JobView'];
+export type Transcript = Schema['TranscriptView'];
+export type TranscriptFormat = Transcript['format'];
+export type TranscriptSegment = Schema['TranscriptSegmentView'];
+export type TranscriptWord = Schema['TranscriptWordView'];
 
 const prefix = '/api/v1';
 let nonce: string | undefined;
@@ -55,6 +59,22 @@ export const api = {
     request<Schema['ImportReceipt']>(
       `/projects/${projectId}/sources/upload?filename=${encodeURIComponent(file.name)}`,
       { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }
+    ),
+  transcripts: (sourceId: string, offset = 0) =>
+    request<Schema['TranscriptPage']>(`/sources/${sourceId}/transcripts?offset=${offset}`),
+  importTranscript: (sourceId: string, file: File, format: TranscriptFormat, language: string) => {
+    const query = new URLSearchParams({ filename: file.name, format, language });
+    return request<Transcript>(`/sources/${sourceId}/transcripts?${query}`, {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': 'application/octet-stream' }
+    });
+  },
+  transcriptSegments: (id: string, offset = 0) =>
+    request<Schema['TranscriptSegmentPage']>(`/transcripts/${id}/segments?offset=${offset}`),
+  transcriptWords: (id: string, ordinal: number, offset = 0) =>
+    request<Schema['TranscriptWordPage']>(
+      `/transcripts/${id}/segments/${ordinal}/words?offset=${offset}`
     ),
   createClip: (sourceId: string, trim: Trim) =>
     send<Clip>('POST', `/sources/${sourceId}/clips`, trim),

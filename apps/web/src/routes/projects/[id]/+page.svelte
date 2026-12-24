@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { api, errorMessage, type Clip, type ProjectDetail, type Trim } from '$lib/api/client';
   import { jobLabel, timecode } from '$lib/format';
+  import TranscriptPanel from '$lib/TranscriptPanel.svelte';
 
   let project = $state<ProjectDetail>();
   let file = $state<File>();
@@ -206,7 +207,7 @@
       <section class="panel workspace" aria-label="Source preview">
         <div class="section-header"><h2>Source preview</h2><span class="muted source-name" title={project.source.name}>{project.source.name}</span></div>
         <div class="monitor">
-          <!-- The source is an offline user file. Caption tracks are introduced in M2. -->
+          <!-- The source is an offline file. Transcript cues are available in the panel. -->
           <!-- svelte-ignore a11y_media_has_caption -->
           <video src={api.asset(project.source.proxy_id)} bind:this={video} ontimeupdate={updatePosition} controls preload="metadata"></video>
         </div>
@@ -254,6 +255,10 @@
           </div>
         </form>
       </section>
+
+      {#key project.source.id}
+        <TranscriptPanel sourceId={project.source.id} onSeek={seek} />
+      {/key}
 
       {#if project.exports.length}
         <section class="panel exports-panel">
