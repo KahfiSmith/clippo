@@ -66,9 +66,15 @@
     if (!file) return;
     void perform(async () => {
       try {
-        if (file.size > 128 * 1024) throw new Error('Choose a template JSON file up to 128 KiB.');
-        const body = JSON.parse(await file.text());
-        const item = await send<Template>('POST', '/templates', body);
+        let item: Template;
+        if (file.name.toLowerCase().endsWith('.zip')) {
+          item = await request<Template>('/templates/bundle', {
+            method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file
+          });
+        } else {
+          if (file.size > 128 * 1024) throw new Error('Choose a template JSON file up to 128 KiB.');
+          item = await send<Template>('POST', '/templates', JSON.parse(await file.text()));
+        }
         await load(); select(item);
       } finally { field.value = ''; }
     });
@@ -79,7 +85,7 @@
 <div class="page-heading"><h1>Templates</h1><button class="button primary" onclick={blank}>New template</button></div>
 {#if error}<p class="notice error" role="alert">{error}</p>{/if}
 <section class="panel stack">
-  <label class="field"><span>Import template JSON</span><input type="file" accept=".json" onchange={importJson} disabled={busy} /></label>
+  <label class="field"><span>Import template</span><input type="file" accept=".json,.zip" onchange={importJson} disabled={busy} /></label>
   {#each templates as item (item.id)}
     <div class="section-header">
       <div><strong>{item.name}</strong><small>{item.layout.aspect} · v{item.version}</small></div>
@@ -87,6 +93,7 @@
         <button class="button compact" onclick={() => select(item)}>Open</button>
         <button class="button compact" disabled={busy} onclick={() => duplicate(item)}>Duplicate</button>
         <button class="button compact" onclick={() => exportJson(item)}>Download JSON</button>
+        <a class="button compact" href="/api/v1/templates/{item.id}/bundle" download>Download bundle</a>
         {#if !item.builtin}<button class="button compact" disabled={busy} onclick={() => archive(item)}>Archive</button>{/if}
       </div>
     </div>

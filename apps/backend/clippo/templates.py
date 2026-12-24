@@ -2,13 +2,15 @@
 
 import re
 
+from fastapi import Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .captions import CaptionStyle
 from .contracts import Name
-from .db import Clip, EditorRevision, Template, TemplateVersion
+from .db import Clip, EditorRevision, Template, TemplateVersion, Transcript
 from .editor import Aspect, Color, Document, Layer, assets_for, default_document, snapshot, validate_document
 
 VARIABLE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
@@ -140,8 +142,9 @@ def resolve(layout, previous, duration, variables):
     return Document(aspect=layout.aspect, background=layout.background, layers=layers, captions=captions)
 
 
-def register(api, engine):
-    from .api import ApiError, check_revision, required
+def register(api, engine, settings):
+    from .api import ApiError, BINARY_UPLOAD, binary_upload_blocks, binary_upload_length, check_revision, required
+    from .template_bundle import BUNDLE_LIMIT, pack, publish_files, read_bundle
     from .review import accepted_transcript
 
     preset = builtins()
@@ -213,6 +216,53 @@ def register(api, engine):
             required(db, Template, id).archived = True
             return {"archived": True}
 
+    @api.get("/templates/{id}/bundle", response_class=Response)
+    def export_bundle(id: str):
+        with Session(engine) as db:
+            item = read(db, id)
+            doc = Document(aspect=item.layout.aspect, layers=item.layout.layers)
+            if item.layout.caption_style is not None:
+                doc.captions = CaptionStyle(transcript_id="template", **item.layout.caption_style)
+            try:
+                data = pack(item, assets_for(db, doc), settings)
+            except ValueError as exc:
+                raise ApiError(422, "template_bundle", str(exc)) from exc
+            return Response(data, media_type="application/zip", headers={
+                "Content-Disposition": 'attachment; filename="clippo-template.zip"'
+            })
+
+    def save_bundle(data):
+        published = []
+        committed = False
+        try:
+            manifest, files = read_bundle(data)
+            values = TemplateInput.model_validate(manifest)
+            with Session(engine) as db, db.begin():
+                ids = publish_files(db, settings, files, published)
+                for layer in values.layout.layers:
+                    if layer.asset_id in ids:
+                        layer.asset_id = ids[layer.asset_id]
+                style = values.layout.caption_style
+                if style and style.get("font_id") in ids:
+                    style["font_id"] = ids[style["font_id"]]
+                result = save(db, values)
+            committed = True
+            return result
+        except ValueError as exc:
+            raise ApiError(422, "template_bundle", str(exc)) from exc
+        finally:
+            if not committed:
+                for path in published:
+                    path.unlink(missing_ok=True)
+
+    @api.post("/templates/bundle", response_model=TemplateView, status_code=201, openapi_extra=BINARY_UPLOAD)
+    async def import_bundle(request: Request):
+        length = binary_upload_length(request, BUNDLE_LIMIT, "template bundle", "32 MiB")
+        data = bytearray()
+        async for block in binary_upload_blocks(request, length):
+            data.extend(block)
+        return await run_in_threadpool(save_bundle, data)
+
     @api.post("/templates/{id}/apply", response_model=list[Applied])
     def apply_template(id: str, values: ApplyInput, preview: bool = False):
         if set(values.variables) - ALLOWED or any(len(value) > 100 for value in values.variables.values()):
@@ -228,8 +278,13 @@ def register(api, engine):
                 clip = required(db, Clip, target.clip_id)
                 check_revision(clip, target.expected_revision)
                 old = Document.model_validate(snapshot(db, clip) or default_document())
-                if old.captions is None and (transcript := accepted_transcript(db, clip.id)):
-                    old.captions = CaptionStyle(transcript_id=transcript)
+                if old.captions is None and template.layout.caption_style is not None:
+                    transcript = accepted_transcript(db, clip.id) or db.scalar(
+                        select(Transcript.id).where(Transcript.source_id == clip.source_id)
+                        .order_by(Transcript.version.desc()).limit(1)
+                    )
+                    if transcript:
+                        old.captions = CaptionStyle(transcript_id=transcript)
                 duration = clip.end_ms - clip.start_ms
                 try:
                     document = resolve(template.layout, old, duration, {"clip_title": clip.name, **values.variables})

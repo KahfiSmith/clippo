@@ -500,7 +500,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_captions(api, engine, settings)
     from .templates import register as register_templates
 
-    register_templates(api, engine)
+    register_templates(api, engine, settings)
     from .providers import register as register_providers
 
     register_providers(api, engine)
