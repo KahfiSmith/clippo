@@ -14,4 +14,5 @@ Clippo is a local-first app for turning long videos into editable, exportable cl
 
 Each milestone follows specification, clarification, technical planning, task breakdown, implementation, and verification. The specs distinguish proposed decisions, approved decisions, and measured results.
 
-- [M0 — Media and Caption Feasibility](specs/m0-media-spike/01-spec.md) — Draft
+- [M0 — Media and Caption Feasibility](specs/m0-media-spike/01-spec.md) — separate feasibility spike
+- [M1 — Manual Clipping](specs/m1-manual-clipping/01-spec.md) — Implemented

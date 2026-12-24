@@ -1,6 +1,6 @@
 # Architecture
 
-Clippo is at the M0 planning stage. The diagram shows the target MVP architecture from the PRD.
+The M1 web workflow uses a static SvelteKit client, FastAPI, a separate media worker, and SQLite. The diagram also applies to the target MVP.
 
 ```mermaid
 flowchart LR
@@ -16,6 +16,13 @@ flowchart LR
 - The worker runs media jobs from a durable queue. Each export uses the clip revision snapshot selected at enqueue time.
 - The editor follows media playback time. Transcript timestamps are source-relative. Overlay timestamps are clip-relative.
 - Automatic ranking uses replay and transcript signals. When both are unavailable, the project offers manual clipping. The interface displays the effective analysis mode.
+
+## M1 Workflow
+
+1. The browser streams one local source to the API. The API stages the file and durably enqueues an import.
+2. The worker probes and hashes the source, creates a seekable proxy, and publishes asset metadata.
+3. The browser saves source-relative trim bounds. The API requires the expected clip revision for updates and export.
+4. The worker checks the original checksum, renders the queued snapshot with FFmpeg, verifies the result, and publishes it atomically. The browser fetches it by asset ID.
 
 ## Milestones
 

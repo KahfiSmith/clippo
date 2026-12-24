@@ -12,3 +12,12 @@ Clippo targets a single user on a local machine. Video files, transcripts, fonts
 | Unauthorized network access | Require authorized sources, allowlist providers, and validate redirects and destination addresses |
 
 M0 uses synthetic media and a local preview. The replay feasibility assessment records the access evidence available. Each milestone's evidence document lists the runtime controls that were exercised.
+
+## M1 Controls Exercised
+
+- Local-only bind, Host and Origin validation, per-process mutation nonce, and cross-site request denial.
+- Streamed upload with declared length, 8 GiB cap, disk preflight, and generated storage paths. Files are probed with the local MOV-family parser and network protocols are excluded.
+- Media responses use registered IDs. Managed originals are available to the worker. Preview and download paths serve proxies and exports.
+- Queue claims and output publication use lease tokens. FFmpeg runs as a bounded argument-list subprocess. Normal failures remove attempt output.
+
+See [M1 evidence](specs/m1-manual-clipping/05-evidence.md) for the verification scope. Parser isolation and broader recovery and cleanup verification are part of the M6 hardening work.
