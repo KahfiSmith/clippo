@@ -266,7 +266,8 @@
       <YouTubeGenerator
         bind:this={generator} sourceId={source.id} {watchUrl} mediaReady={!!source.proxy_id}
         mediaDuration={duration} hasAudio={source.metadata?.has_audio ?? false}
-        transcript={imported?.sourceId === source.id ? imported.transcript : undefined} attachment={uploadControls} onGenerated={refresh}
+        transcript={imported?.sourceId === source.id ? imported.transcript : undefined} attachment={uploadControls}
+        attachmentPending={!!job && !canUpload && !source.proxy_id} onGenerated={refresh}
       />
     {/key}
   {/if}

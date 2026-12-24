@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, type Snippet } from 'svelte';
+  import { onDestroy, onMount, tick, type Snippet } from 'svelte';
   import type { components } from './api/schema';
   import { api, errorMessage, request, send, type Job, type Transcript } from './api/client';
   import { timecode, youtubeTimestamp } from './format';
@@ -15,7 +15,7 @@
     fontId: string; color: string; size: number; effect?: Effect; pending?: { payload: string; id: string };
   };
 
-  let { sourceId, watchUrl, mediaReady, mediaDuration, hasAudio, transcript, attachment, onGenerated }: {
+  let { sourceId, watchUrl, mediaReady, mediaDuration, hasAudio, transcript, attachment, attachmentPending, onGenerated }: {
     sourceId: string;
     watchUrl: string;
     mediaReady: boolean;
@@ -23,6 +23,7 @@
     hasAudio: boolean;
     transcript?: Transcript;
     attachment: Snippet;
+    attachmentPending: boolean;
     onGenerated: () => Promise<void>;
   } = $props();
 
@@ -46,6 +47,7 @@
   let message = $state('');
   let pending = $state<Draft['pending']>();
   let restored = $state(false);
+  let attachmentRequested = $state(false);
   let attachmentPanel = $state<HTMLDetailsElement>();
   let active = true;
   const key = (item: Range) => `${item.start_ms}-${item.end_ms}`;
@@ -172,8 +174,18 @@
     return automatic.id;
   }
 
-  function generate() {
-    if (!mediaReady || !selected.length || outside) return;
+  async function generate() {
+    if (busy || !selected.length || outside) return;
+    if (!mediaReady) {
+      attachmentRequested = true;
+      await tick();
+      if (attachmentPanel) {
+        attachmentPanel.open = true;
+        attachmentPanel.querySelector('summary')?.focus({ preventScroll: true });
+        attachmentPanel.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
     void perform('generate', async () => {
       const clips = selected.map((item, index) => ({ ...item, name: `${item.name} ${index + 1}` }));
       const transcriptId = captionMode === 'off' ? '' : await captionTranscript(captionMode);
@@ -296,8 +308,8 @@
     </details>
   </section>
 
-  {#if !mediaReady}
-    <details id="attach-video" class="attachment disclosure" bind:this={attachmentPanel}>
+  {#if !mediaReady && (attachmentRequested || attachmentPending)}
+    <details class="attachment disclosure" bind:this={attachmentPanel} open>
       <summary>Attach a matching MP4</summary>
       {@render attachment()}
     </details>
@@ -309,19 +321,14 @@
   <div class="generator-footer" aria-label="Generation controls">
     <div>
       <strong>{picked.length ? `${picked.length} selected` : 'Select a moment'}</strong>
-      {#if !mediaReady}
-        <p class="field-help">
-          <a href="#attach-video" onclick={() => { if (attachmentPanel) attachmentPanel.open = true; }}>Attach an MP4</a>
-          to render clips.
-        </p>
-      {:else if outside}
+      {#if outside}
         <p class="field-help">Deselect moments beyond the video’s duration.</p>
-      {:else if captionMode === 'auto' && !hasAudio}
+      {:else if mediaReady && captionMode === 'auto' && !hasAudio}
         <p class="field-help">Automatic subtitles need audio.</p>
       {/if}
     </div>
     <button class="button primary" onclick={generate}
-      disabled={!!busy || !mediaReady || !selected.length || outside || (captionMode === 'auto' && (!asrAvailable || !hasAudio))}>
+      disabled={!!busy || !selected.length || outside || attachmentPending || (mediaReady && captionMode === 'auto' && (!asrAvailable || !hasAudio))}>
       {busy === 'generate' ? 'Preparing clips…' : 'Generate clips'}
     </button>
   </div>
@@ -364,7 +371,6 @@
     padding: .65rem 1rem; border-top: 1px solid var(--border); border-radius: 0 0 .85rem .85rem; background: var(--panel);
   }
   .generator-footer strong { font-size: .87rem; }
-  .generator-footer a { color: var(--accent); text-decoration: underline; text-underline-offset: .14em; }
   .generator-footer > button { flex-shrink: 0; }
   @media (max-width: 680px) {
     .generator { grid-template-columns: minmax(0, 1fr); }
