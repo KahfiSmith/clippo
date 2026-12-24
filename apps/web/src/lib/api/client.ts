@@ -61,9 +61,9 @@ export const api = {
   createYouTubeProject: (url: string, name: string) =>
     send<Project>('POST', '/projects/youtube', { url, name: name || null }),
   project: (id: string) => request<ProjectDetail>(`/projects/${id}`),
-  upload: (projectId: string, file: File, matchedReference = false) =>
+  upload: (projectId: string, file: File) =>
     request<Schema['ImportReceipt']>(
-      `/projects/${projectId}/sources/upload?filename=${encodeURIComponent(file.name)}&matched_reference=${matchedReference}`,
+      `/projects/${projectId}/sources/upload?filename=${encodeURIComponent(file.name)}`,
       { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } }
     ),
   transcripts: (sourceId: string, offset = 0) =>

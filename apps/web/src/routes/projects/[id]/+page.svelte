@@ -12,7 +12,6 @@
   let project = $state<ProjectDetail>();
   let file = $state<File>();
   let generator: ReturnType<typeof YouTubeGenerator> | undefined = $state();
-  let matchedReference = $state(false);
   let imported = $state<{sourceId: string; transcript: Transcript}>();
   let loadError = $state('');
   let actionError = $state('');
@@ -119,9 +118,8 @@
     if (!project || !chosen || busy) return;
     const id = project.id;
     void perform('upload', async () => {
-      await api.upload(id, chosen, matchedReference);
+      await api.upload(id, chosen);
       file = undefined;
-      matchedReference = false;
     });
   }
 
@@ -213,7 +211,7 @@
   {const source = $derived(project.source)}
   {const watchUrl = $derived(source?.youtube?.watch_url)}
   {const job = $derived(source?.job)}
-  {const canUpload = $derived(!job || job.state === 'failed' || (!!watchUrl && job.state === 'cancelled'))}
+  {const canUpload = $derived(!job || job.state === 'failed')}
 
   <div class="page-heading">
     <h1>{project.name}</h1>
@@ -224,38 +222,13 @@
   {#if loadError}<p class="notice error" role="alert">{loadError} <button class="button compact" onclick={refresh}>Retry</button></p>{/if}
   {#if actionError}<p class="notice error" role="alert">{actionError} <button class="button compact" onclick={reloadClip}>Reload project</button></p>{/if}
 
-  {#snippet uploadControls()}
-    {#if canUpload}
-      <form class={['stack', watchUrl ? 'inline-upload' : 'panel upload-panel']} onsubmit={upload}>
-        {#if !watchUrl}<h2>Import a video</h2>{/if}
-        <p class="muted">{watchUrl
-          ? 'Use an MP4 of the same video with matching timing. Up to 8 GiB.'
-          : 'Choose a local MP4 you have permission to use. Up to 8 GiB.'}</p>
-        {#if job?.error}<p class="notice error" role="alert">{job.error}</p>{/if}
-        <label class="field">
-          <span>Video file</span>
-          <input
-            type="file" accept=".mp4,video/mp4" disabled={!!busy}
-            onchange={(event) => { file = event.currentTarget.files?.[0]; }}
-          />
-        </label>
-        {#if watchUrl}
-          <label class="confirm">
-            <input type="checkbox" bind:checked={matchedReference} required disabled={!!busy} />
-            <span>I have permission to use this MP4 and it matches the YouTube video and its timing.</span>
-          </label>
-        {/if}
-        <div class="actions">
-          <button class="button primary" disabled={!file || !!busy || (!!watchUrl && !matchedReference)}>
-            {busy ? 'Uploading…' : watchUrl ? 'Attach video' : 'Import video'}
-          </button>
-        </div>
-      </form>
-    {:else if source && job}
-      <section class={watchUrl ? 'inline-upload stack' : 'panel empty-state'} aria-live="polite">
-        {#if job.state !== 'cancelled'}<span class="spinner" aria-hidden="true"></span>{/if}
+  {#snippet uploadStatus()}
+    {#if source && job}
+      <section class={watchUrl ? 'panel stack source-status' : 'panel empty-state'} aria-live="polite">
+        {#if !watchUrl && job.state !== 'cancelled'}<span class="spinner" aria-hidden="true"></span>{/if}
         <h2>{jobLabel(job)}</h2>
         <p class="muted">{source.name}</p>
+        {#if job.error}<p class="notice error">{job.error}</p>{/if}
         <JobProgress {job} label="Proxy encoding progress" />
       </section>
     {/if}
@@ -266,8 +239,7 @@
       <YouTubeGenerator
         bind:this={generator} sourceId={source.id} {watchUrl} mediaReady={!!source.proxy_id}
         mediaDuration={duration} hasAudio={source.metadata?.has_audio ?? false}
-        transcript={imported?.sourceId === source.id ? imported.transcript : undefined} attachment={uploadControls}
-        attachmentPending={!!job && !canUpload && !source.proxy_id} onGenerated={refresh}
+        transcript={imported?.sourceId === source.id ? imported.transcript : undefined} onGenerated={refresh}
       />
     {/key}
   {/if}
@@ -368,6 +340,8 @@
           {#if project.clips.length}<BatchPanel clips={project.clips} onChanged={refresh} />{/if}
         </div>
       </details>
+    {:else if job}
+      {@render uploadStatus()}
     {/if}
     <details class="project-tools">
       <summary>Transcript tools</summary>
@@ -383,7 +357,23 @@
   {/if}
 
   {#if !watchUrl && !source?.proxy_id}
-    {@render uploadControls()}
+    {#if canUpload}
+      <form class="panel upload-panel stack" onsubmit={upload}>
+        <h2>Import a video</h2>
+        <p class="muted">Choose a local MP4 you have permission to use. Up to 8 GiB.</p>
+        {#if job?.error}<p class="notice error" role="alert">{job.error}</p>{/if}
+        <label class="field">
+          <span>Video file</span>
+          <input type="file" accept=".mp4,video/mp4" disabled={!!busy}
+            onchange={(event) => { file = event.currentTarget.files?.[0]; }} />
+        </label>
+        <div class="actions">
+          <button class="button primary" disabled={!file || !!busy}>{busy ? 'Uploading…' : 'Import video'}</button>
+        </div>
+      </form>
+    {:else}
+      {@render uploadStatus()}
+    {/if}
   {/if}
 {/if}
 
@@ -391,7 +381,5 @@
   .project-tools { margin-top: .6rem; }
   .project-tools summary { cursor: pointer; padding: .42rem 0; font-size: .86rem; font-weight: 620; }
   .tools-content { margin-top: .45rem; }
-  .inline-upload { max-width: 38rem; gap: .6rem; padding-bottom: .45rem; }
-  .inline-upload .actions { justify-content: start; }
-  .confirm { display: flex; align-items: baseline; gap: .55rem; font-size: .9rem; }
+  .source-status { max-width: 38rem; gap: .6rem; }
 </style>
