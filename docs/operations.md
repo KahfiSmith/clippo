@@ -6,7 +6,7 @@ Use **Settings** for dependency and disk diagnostics. Inspect cleanup candidates
 
 ## Projects and Trash
 
-Rename projects from the project list. Moving a project to **Trash** keeps its media and allows restoration. Enter the exact project name to permanently delete one project. For multiple projects, select individual checkboxes or **Select all**, choose **Delete selected**, review the project names, and type `DELETE`. Clippo reports rejected deletions and files it could not remove. Clippo removes project revisions, analysis, transcripts, managed source copies, proxies, thumbnails, and exports. It keeps the video file originally selected on your device and shared library assets. Finish or cancel active project jobs before moving it to Trash.
+Rename projects from the project list. Moving a project to **Trash** keeps its media and allows restoration. Choose **Delete permanently** for one project. For multiple projects, use the project checkboxes or **Select all** and choose **Delete selected**. Review the project names and select **Confirm permanent deletion**. Clippo reports rejected deletions and files it could not remove. Clippo removes project revisions, analysis, transcripts, managed source copies, proxies, thumbnails, and exports. It keeps the video file originally selected on your device and shared library assets. Finish or cancel active project jobs before moving it to Trash.
 
 The interface reports **Worker offline** when the local worker stops recording a heartbeat. Queued work becomes eligible again when the worker returns.
 
