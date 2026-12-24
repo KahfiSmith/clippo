@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { errorMessage, request, send } from '$lib/api/client';
-  import type { components } from '$lib/api/schema';
+  import { errorMessage, request, send } from '#lib/api/client.ts';
+  import type { components } from '#lib/api/schema.d.ts';
 
   type Template = components['schemas']['TemplateView'];
   let templates = $state<Template[]>([]);

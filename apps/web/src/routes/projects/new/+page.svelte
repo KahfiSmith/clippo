@@ -1,6 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { api, errorMessage, send } from '$lib/api/client';
+  import { api, errorMessage, send } from '#lib/api/client.ts';
 
   let reference = $state('');
   let capabilities = $state<{ video_id: string; title?: string; metadata: string; replay: string; media: string; captions: string }>();

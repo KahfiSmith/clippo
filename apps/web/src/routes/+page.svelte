@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, errorMessage, type Project } from '$lib/api/client';
+  import { api, errorMessage, type Project } from '#lib/api/client.ts';
 
   let projects = $state<Project[]>([]);
   let loading = $state(true);

@@ -2,10 +2,10 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { beforeNavigate, goto } from '$app/navigation';
-  import { api, errorMessage, request, send } from '$lib/api/client';
-  import { timecode } from '$lib/format';
-  import CaptionControls from '$lib/CaptionControls.svelte';
-  import type { components } from '$lib/api/schema';
+  import { api, errorMessage, request, send } from '#lib/api/client.ts';
+  import { timecode } from '#lib/format.ts';
+  import CaptionControls from '#lib/CaptionControls.svelte';
+  import type { components } from '#lib/api/schema.d.ts';
 
   type Editor = components['schemas']['EditorView'];
   type Document = Editor['document'];
@@ -152,7 +152,9 @@
     return () => clearTimeout(timer);
   });
   beforeNavigate((navigation) => {
-    if (!dirty || navigation.willUnload || !navigation.to?.url) return;
+    if (!dirty) return;
+    if (navigation.willUnload) { navigation.cancel(); return; }
+    if (!navigation.to?.url) return;
     const target = navigation.to.url;
     navigation.cancel();
     void (async () => {

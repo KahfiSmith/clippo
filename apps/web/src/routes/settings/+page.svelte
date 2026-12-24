@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { errorMessage, request, send } from '$lib/api/client';
-  import type { components } from '$lib/api/schema';
+  import { errorMessage, request, send } from '#lib/api/client.ts';
+  import type { components } from '#lib/api/schema.d.ts';
   type Cleanup = components['schemas']['CleanupPreview'];
   type Diagnostics = { tools: Record<string, boolean>; used_bytes: number; free_bytes: number; offline_asr: boolean };
   let diagnostics = $state<Diagnostics>();

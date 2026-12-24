@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/state';
-  import { api, errorMessage, type Clip, type ProjectDetail, type Trim } from '$lib/api/client';
-  import { jobLabel, timecode } from '$lib/format';
-  import BatchPanel from '$lib/BatchPanel.svelte';
-  import CandidatePanel from '$lib/CandidatePanel.svelte';
-  import TranscriptPanel from '$lib/TranscriptPanel.svelte';
+  import { api, errorMessage, type Clip, type ProjectDetail, type Trim } from '#lib/api/client.ts';
+  import { jobLabel, timecode } from '#lib/format.ts';
+  import BatchPanel from '#lib/BatchPanel.svelte';
+  import CandidatePanel from '#lib/CandidatePanel.svelte';
+  import TranscriptPanel from '#lib/TranscriptPanel.svelte';
 
   let project = $state<ProjectDetail>();
   let file = $state<File>();

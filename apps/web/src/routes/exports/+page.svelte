@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, errorMessage, request, send, type Job } from '$lib/api/client';
-  import { jobLabel } from '$lib/format';
-  import type { components } from '$lib/api/schema';
+  import { api, errorMessage, request, send, type Job } from '#lib/api/client.ts';
+  import { jobLabel } from '#lib/format.ts';
+  import type { components } from '#lib/api/schema.d.ts';
 
   let exports = $state<components['schemas']['ExportView'][]>([]);
   let jobs = $state<Job[]>([]);
