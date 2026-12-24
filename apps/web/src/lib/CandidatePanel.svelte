@@ -5,8 +5,8 @@
   import { timecode } from './format';
   type Result = components['schemas']['AnalysisResult'];
   type Run = components['schemas']['AnalysisView'];
-  let { sourceId, onSeek, onAccepted }: {
-    sourceId: string; onSeek: (ms: number) => void; onAccepted: (id: string) => Promise<void>;
+  let { sourceId, onPreview, onAccepted }: {
+    sourceId: string; onPreview: (start: number, end: number) => void; onAccepted: (id: string) => Promise<void>;
   } = $props();
   let transcripts = $state<Transcript[]>([]);
   let transcript = $state('');
@@ -100,7 +100,7 @@
     {#each result.candidates as item (item.id)}
       <article class="suggestion stack">
         <div class="section-header">
-          <button class="button compact" onclick={() => onSeek(item.start_ms)}>
+          <button class="button compact" onclick={() => onPreview(item.start_ms, item.end_ms)}>
             Preview {timecode(item.start_ms)}–{timecode(item.end_ms)}
           </button>
           <strong>{item.score.toFixed(1)} / 100</strong>

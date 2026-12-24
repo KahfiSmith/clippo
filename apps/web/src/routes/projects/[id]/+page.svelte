@@ -159,16 +159,32 @@
     }
   }
 
-  async function playSelection() {
-    if (!video || startMs === undefined || endMs === undefined || !valid) return;
-    seek(startMs);
-    playEnd = endMs;
+  async function playRange(first: number, last: number) {
+    const player = video;
+    if (!player || player.readyState < 1 || first >= last) return;
+    seek(first);
+    playEnd = last;
     try {
-      await video.play();
-      previewFrame = requestAnimationFrame(trackPreview);
+      await player.play();
+      if (player === video && playEnd === last) {
+        cancelAnimationFrame(previewFrame);
+        previewFrame = requestAnimationFrame(trackPreview);
+      }
     } catch (cause) {
-      actionError = errorMessage(cause);
+      if (player === video && playEnd === last) {
+        playEnd = undefined;
+        actionError = errorMessage(cause);
+      }
     }
+  }
+
+  function playSelection() {
+    if (valid && startMs !== undefined && endMs !== undefined) void playRange(startMs, endMs);
+  }
+
+  function previewCandidate(first: number, last: number) {
+    video?.scrollIntoView({ block: 'nearest' });
+    void playRange(first, last);
   }
 </script>
 
@@ -265,7 +281,7 @@
       </section>
 
       {#key project.source.id}
-        <CandidatePanel sourceId={project.source.id} onSeek={seek} onAccepted={selectSavedClip} />
+        <CandidatePanel sourceId={project.source.id} onPreview={previewCandidate} onAccepted={selectSavedClip} />
         <TranscriptPanel sourceId={project.source.id} onSeek={seek} />
       {/key}
 
