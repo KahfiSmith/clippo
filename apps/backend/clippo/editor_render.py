@@ -26,7 +26,8 @@ def graphics_file(file, layer, w, h, images):
                 thumb = ImageOps.contain(image, (w, h))
                 result.paste(thumb, ((w - thumb.width) // 2, (h - thumb.height) // 2))
     else:
-        result = Image.new("RGBA", (w, h))
+        alpha = round(layer.background_opacity * 255 / 100)
+        result = Image.new("RGBA", (w, h), (0, 0, 0, alpha))
         draw = ImageDraw.Draw(result)
         size = max(10, min(layer.size, h // 2, int(w / max(1, len(layer.text)) * 1.55)))
         draw.text((w // 2, h // 2), layer.text, fill=layer.color, font=ImageFont.load_default(size), anchor="mm")

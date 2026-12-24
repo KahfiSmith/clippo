@@ -9,13 +9,21 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .captions import CaptionStyle
-from .contracts import ExportInput, ExportView, TrimInput
+from .contracts import ExportInput, ExportView, Name, TrimInput
 from .db import Clip, EditorRevision, Export, Source, YouTubeGeneration, YouTubeSource
 from .editor import Document, Layer, validate_document
 from .project_admin import live_project
 from .youtube_heatmap import HeatmapView, find_moments
 
 Layout = Literal["center", "split-left", "split-right"]
+TITLE_HEIGHT = .11
+TITLE_TOP = {"top": .08, "center": (1 - TITLE_HEIGHT) / 2, "bottom": .81}
+
+
+class TitleOverlay(BaseModel):
+    text: Name
+    position: Literal["top", "center", "bottom"] = "top"
+    background_opacity: int = Field(default=0, ge=0, le=100)
 
 
 class GenerateInput(BaseModel):
@@ -23,6 +31,7 @@ class GenerateInput(BaseModel):
     clips: list[TrimInput] = Field(min_length=1, max_length=10)
     layout: Layout = "center"
     captions: CaptionStyle | None = None
+    title_overlay: TitleOverlay | None = None
 
 
 def document_for(values: GenerateInput) -> Document:
@@ -32,6 +41,11 @@ def document_for(values: GenerateInput) -> Document:
         layers.append(Layer(
             id="facecam", kind="video", y=.75, h=.25,
             anchor_x=0 if values.layout == "split-left" else 1, anchor_y=1, zoom=1.7,
+        ))
+    if title := values.title_overlay:
+        layers.append(Layer(
+            id="title", kind="text", text=title.text, y=TITLE_TOP[title.position], h=TITLE_HEIGHT,
+            size=48, background_opacity=title.background_opacity,
         ))
     return Document(layers=layers, captions=values.captions)
 
@@ -58,7 +72,8 @@ def register(api, engine):
             live_project(db, source.project_id)
             previous = db.get(YouTubeGeneration, request_id)
             if previous:
-                if previous.source_id != source_id or previous.request != payload:
+                saved_input = GenerateInput.model_validate({**previous.request, "request_id": request_id})
+                if previous.source_id != source_id or saved_input != values:
                     raise ApiError(409, "generation_conflict", "This request ID has already been used.")
                 return [export_view(db, required(db, Export, id)) for id in previous.export_ids]
 
