@@ -29,6 +29,9 @@ Send `{"url":"https://youtu.be/abcdefghijk","name":"Interview"}` to `POST /proje
 
 A YouTube project supports timed transcript import and ranking as soon as it is created. Timestamp review opens the original watch page at the candidate start. When media is absent, Clippo bounds transcript imports to four hours and ranks within the selected transcript's cue coverage from source time zero.
 
+- `GET /sources/{id}/youtube/moments?seconds=45` requests public Most Replayed timing metadata and returns ranked, deduplicated ranges. The status distinguishes available moments, missing markers, and an unreachable metadata source.
+- `POST /sources/{id}/youtube/generate` takes a request UUID, selected trim ranges, layout, and optional caption style. It commits the editor documents and export jobs in one transaction. Repeating a request UUID with the same input returns the existing export jobs. The endpoint validates all ranges and any selected caption transcript against the attached source.
+
 Use the standard source upload route with `matched_reference=true` to attach an authorized MP4 with matching timing. The upload retains the source ID and its existing transcript versions and analysis results. The worker checks that all imported cues fit within the file's duration before publishing the local preview. A failed attachment can be replaced using the same route. Candidate acceptance, local transcription, and editing require a playable local source.
 
 ## Transcript Import
