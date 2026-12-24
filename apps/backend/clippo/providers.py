@@ -65,7 +65,7 @@ def model_directory():
         return None
     path = Path(configured).resolve()
     if not path.is_dir() or not all(
-        (path / name).is_file() for name in ("model.bin", "tokenizer.json", "config.json", "preprocessor_config.json")
+        (path / name).is_file() for name in ("model.bin", "tokenizer.json", "config.json")
     ):
         return None
     return path

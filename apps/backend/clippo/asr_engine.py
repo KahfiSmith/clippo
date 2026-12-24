@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,6 +17,7 @@ def main():
     duration = int(duration_arg)
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    import numpy as np
     from faster_whisper import WhisperModel
 
     whisper = WhisperModel(model, device="cpu", compute_type="int8", local_files_only=True)
@@ -23,13 +25,16 @@ def main():
     word_count = 0
     with TemporaryDirectory(prefix="clippo-asr-") as folder:
         for offset in range(0, duration, 300_000):
-            wave = Path(folder) / "audio.wav"
+            audio_file = Path(folder) / "audio.wav"
             subprocess.run([
                 "ffmpeg", "-v", "error", "-nostdin", "-y", "-ss", f"{offset / 1000:.3f}",
                 *MP4_INPUT, "-i", path, "-t", f"{min(300_000, duration - offset) / 1000:.3f}",
-                "-map", "0:a:0", "-ar", "16000", "-ac", "1", str(wave),
+                "-map", "0:a:0", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(audio_file),
             ], check=True, timeout=180)
-            groups, _ = whisper.transcribe(str(wave), word_timestamps=True, vad_filter=True)
+            with wave.open(str(audio_file), "rb") as audio:
+                samples = np.frombuffer(audio.readframes(audio.getnframes()), dtype="<i2").astype(np.float32)
+            samples /= 32768
+            groups, _ = whisper.transcribe(samples, word_timestamps=True, vad_filter=True)
             for group in groups:
                 words = []
                 previous = offset
