@@ -1,12 +1,16 @@
 """Verify transcript-first YouTube projects without fetching external media."""
 
+import json
 import os
 import shutil
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import httpx
 import pytest
 from playwright.sync_api import expect, sync_playwright
+
+from clippo.youtube_heatmap import heatmap_moments
 
 from test_m1 import ffmpeg, fixture_video, get_port, headers, packaged_app, settings
 
@@ -61,6 +65,7 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
         page.get_by_label("YouTube URL").fill("https://youtu.be/abcdefghijk")
         page.get_by_role("button", name="Create project").click()
         expect(page.get_by_role("link", name="Watch source on YouTube")).to_be_visible()
+        page.get_by_text("Transcript tools", exact=True).click()
         page.get_by_label("Transcript file").set_input_files(
             {"name": "podcast.srt", "mimeType": "text/plain", "buffer": transcript},
         )
@@ -108,3 +113,98 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
         expect(page.get_by_label("Source start (s)")).to_have_value(str(first["start_ms"] / 1000).removesuffix(".0"))
         expect(page.get_by_label("Source end (s)")).to_have_value(str(first["end_ms"] / 1000).removesuffix(".0"))
         browser.close()
+
+
+def test_public_heatmap_ranks_and_bounds_moments():
+    markers = [
+        {"startMillis": "25000", "durationMillis": "5000", "intensityScoreNormalized": .95},
+        {"startMillis": "30000", "durationMillis": "5000", "intensityScoreNormalized": .9},
+        {"startMillis": "90000", "durationMillis": "5000", "intensityScoreNormalized": .8},
+        {"startMillis": "120000", "durationMillis": "5000", "intensityScoreNormalized": .1},
+        {"startMillis": "-1", "durationMillis": "5000", "intensityScoreNormalized": 1},
+    ]
+    video_data = {"markers": [{"heatMarkerRenderer": entry} for entry in markers]}
+    moments = heatmap_moments(json.dumps(video_data), 15_000)
+    assert [(item.start_ms, item.end_ms, item.score) for item in moments] == [
+        (20_000, 35_000, .95), (85_000, 100_000, .8),
+    ]
+    assert heatmap_moments('{"markers":[{"kind":"chapter"}]}', 45_000) == []
+
+
+def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_video, tmp_path):
+    chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome or not (settings.web_root / "200.html").is_file():
+        pytest.skip("Build the web app and install Chrome to run the packaged workflow.")
+
+    with packaged_app(tmp_path, get_port()) as url, httpx.Client(base_url=url) as client, sync_playwright() as playwright:
+        auth = headers(client)
+        created = client.post("/api/v1/projects/youtube", headers=auth, json={"url": "https://youtu.be/abcdefghijk"})
+        assert created.status_code == 201
+        project = created.json()
+        route = f"/api/v1/projects/{project['id']}"
+        source_id = client.get(route).json()["source"]["id"]
+        generator = f"/api/v1/sources/{source_id}/youtube/generate"
+        invalid_without_file = client.post(generator, headers=auth, json={
+            "request_id": str(uuid4()), "clips": [{"name": "First", "start_ms": 500, "end_ms": 2900}],
+        })
+        assert invalid_without_file.status_code == 409
+
+        browser = playwright.chromium.launch(executable_path=chrome)
+        page = browser.new_page()
+        page.set_default_timeout(20_000)
+        moments_url = f"{url}/api/v1/sources/{source_id}/youtube/moments?seconds=45"
+        page.route(moments_url, lambda intercepted: intercepted.fulfill(
+            json={"status": "available", "moments": [{"start_ms": 500, "end_ms": 2900, "score": .92}]},
+        ))
+        page.route(moments_url, lambda intercepted: intercepted.fulfill(
+            json={"status": "no_markers", "moments": []},
+        ), times=1)
+        page.goto(f"{url}/projects/{project['id']}")
+        expect(page.get_by_label("Transcript file")).to_be_hidden()
+        page.get_by_role("button", name="Find moments").click()
+        expect(page.get_by_text("No Most Replayed moments", exact=False)).to_be_visible()
+        page.get_by_text("Add timestamp", exact=True).click()
+        page.get_by_label("Start time (s)").fill("0.5")
+        page.get_by_label("End time (s)").fill("2.9")
+        page.get_by_role("button", name="Add moment", exact=True).click()
+        page.get_by_role("button", name="Find moments").click()
+        expect(page.get_by_role("link", name="Open moment on YouTube")).to_have_attribute(
+            "href", "https://www.youtube.com/watch?v=abcdefghijk&t=0s",
+        )
+        page.get_by_label("Layout", exact=True).select_option("split-right")
+        expect(page.get_by_role("button", name="Generate clips")).to_be_disabled()
+        page.get_by_label("Video file").set_input_files(fixture_video[0])
+        page.get_by_role("checkbox", name="I have permission", exact=False).check()
+        page.get_by_role("button", name="Attach video").click()
+        expect(page.get_by_role("heading", name="Source preview")).to_be_visible()
+
+        page.get_by_text("Transcript tools", exact=True).click()
+        page.get_by_label("Transcript file").set_input_files({
+            "name": "dialogue.srt", "mimeType": "text/plain",
+            "buffer": b"1\n00:00:00,500 --> 00:00:02,500\nA local subtitle for this sample.",
+        })
+        page.get_by_role("button", name="Import transcript").click()
+        page.get_by_label("Subtitles", exact=True).select_option(label="dialogue.srt")
+        page.get_by_label("Caption style").select_option("word-highlight")
+        expect(page.get_by_text("Caption preview", exact=True)).to_be_visible()
+        with page.expect_request(lambda req: req.method == "POST" and req.url.endswith(generator)) as sent:
+            page.get_by_role("button", name="Generate clips").click()
+        expect(page.get_by_role("link", name="Download MP4")).to_be_visible(timeout=30_000)
+        result = client.get(route).json()
+        assert len(result["clips"]) == len(result["exports"]) == 1
+        assert result["exports"][0]["job"]["state"] == "succeeded"
+        clip = result["clips"][0]
+        document = client.get(f"/api/v1/clips/{clip['id']}/document").json()["document"]
+        assert document["aspect"] == "9:16" and document["layers"][1]["anchor_x"] == 1
+        assert document["captions"]["effect"] == "word-highlight"
+
+        request = sent.value.post_data_json
+        replay = client.post(generator, headers=auth, json=request)
+        assert replay.status_code == 202 and replay.json()[0]["id"] == result["exports"][0]["id"]
+        changed = client.post(generator, headers=auth, json={**request, "layout": "center"})
+        assert changed.status_code == 409
+        assert len(client.get(route).json()["clips"]) == 1
+        browser.close()
+
+        assert client.post(f"{route}/trash", headers=auth).status_code == 200
+        assert client.request("DELETE", route, headers=auth, json={"confirm_name": project["name"]}).status_code == 200
