@@ -465,6 +465,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             db.execute(text("BEGIN"))
             return export_view(db, required(db, Export, export_id))
 
+    from .operations import register as register_operations
+
+    register_operations(api, engine, settings)
+
     @api.get("/jobs/{job_id}", response_model=c.JobView)
     def read_job(job_id: str):
         with Session(engine) as db:
@@ -514,7 +518,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(404, "not_found", "This item could not be found.")
         if file.is_file():
             return FileResponse(file)
-        if path and not re.fullmatch(r"(?:templates|projects/(?:new|[a-f0-9-]{36})|editor/[a-f0-9-]{36})/?", path):
+        if path and not re.fullmatch(r"(?:templates|exports|settings|projects/(?:new|[a-f0-9-]{36})|editor/[a-f0-9-]{36})/?", path):
             raise ApiError(404, "not_found", "This page could not be found.")
         shell = root / "200.html"
         if shell.is_file():

@@ -3,6 +3,7 @@
 import errno
 import hashlib
 import logging
+import signal
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,10 @@ class LeaseLost(Exception):
     pass
 
 
+class JobCancelled(Exception):
+    pass
+
+
 @dataclass(frozen=True)
 class Claim:
     job_id: str
@@ -38,14 +43,15 @@ def claim_job(engine: Engine) -> Claim | None:
     now = int(time.time())
     with Session(engine) as db, db.begin():
         db.execute(text("BEGIN IMMEDIATE"))
-        expired = db.scalars(select(Job).where(Job.state == "running", Job.lease_until <= now))
+        expired = db.scalars(select(Job).where(Job.state.in_(("running", "cancel_requested")), Job.lease_until <= now))
         for job in expired:
-            job.state = "queued" if job.attempts < MAX_ATTEMPTS else "failed"
+            job.state = ("cancelled" if job.state == "cancel_requested"
+                         else "queued" if job.attempts < MAX_ATTEMPTS else "failed")
             job.stage = job.state
-            job.error = None if job.state == "queued" else "Processing was interrupted twice."
+            job.error = "Processing was interrupted twice." if job.state == "failed" else None
             job.lease_token = job.lease_until = None
         db.flush()
-        if db.scalar(select(Job.id).where(Job.state == "running").limit(1)):
+        if db.scalar(select(Job.id).where(Job.state.in_(("running", "cancel_requested"))).limit(1)):
             return None
         job = db.scalar(select(Job).where(Job.state == "queued").order_by(Job.created_at).limit(1))
         if job is None:
@@ -65,15 +71,27 @@ def update_lease(engine: Engine, claim: Claim, **values) -> None:
             Job.lease_token == claim.token, Job.lease_until > now,
         ).values({"lease_until": now + LEASE_SECONDS, **values}))
         if result.rowcount != 1:
+            require_lease(db, claim)
             raise LeaseLost
 
 
 def require_lease(db: Session, claim: Claim) -> Job:
     job = db.get(Job, claim.job_id)
-    if (job is None or job.lease_token != claim.token or job.state != "running"
+    if (job is None or job.lease_token != claim.token or job.lease_until is None
             or job.lease_until <= int(time.time())):
         raise LeaseLost
+    if job.state == "cancel_requested":
+        raise JobCancelled
+    if job.state != "running":
+        raise LeaseLost
     return job
+
+
+def cancelled(engine, claim):
+    with Session(engine) as db, db.begin():
+        db.execute(update(Job).where(Job.id == claim.job_id, Job.lease_token == claim.token,
+                   Job.state == "cancel_requested").values(state="cancelled", stage="cancelled",
+                                                         lease_token=None, lease_until=None, error=None))
 
 
 def file_hash(path: Path, heartbeat: Callable[[], None]) -> str:
@@ -205,6 +223,8 @@ def work_once(engine: Engine, settings: Settings) -> bool:
             run_job(engine, settings, claim)
         else:
             raise MediaError("This job type is unavailable in the current build.")
+    except JobCancelled:
+        cancelled(engine, claim)
     except LeaseLost:
         log.info("Job lease expired: %s", claim.job_id)
     except Exception as exc:
@@ -218,6 +238,8 @@ def work_once(engine: Engine, settings: Settings) -> bool:
         try:
             update_lease(engine, claim, state="failed", stage="failed", error=message,
                          lease_token=None, lease_until=None)
+        except JobCancelled:
+            cancelled(engine, claim)
         except LeaseLost:
             log.info("Job lease expired: %s", claim.job_id)
     return True
@@ -225,6 +247,11 @@ def work_once(engine: Engine, settings: Settings) -> bool:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    def shutdown(_signal, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, shutdown)
     settings = Settings.from_env()
     settings.prepare()
     engine = open_engine(settings)

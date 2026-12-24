@@ -17,6 +17,9 @@ const stages: Record<string, string> = {
   encoding: 'Encoding',
   verifying: 'Verifying',
   ready: 'Ready',
+  transcribing: 'Transcribing',
+  cancel_requested: 'Cancelling',
+  cancelled: 'Cancelled',
   failed: 'Failed'
 };
 

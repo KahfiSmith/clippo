@@ -14,7 +14,7 @@
       <span class="brand-mark" aria-hidden="true"><span></span></span>
       Clippo<span class="brand-period" aria-hidden="true">.</span>
     </a>
-    <nav aria-label="Main"><a href="/">Projects</a><a href="/templates">Templates</a></nav>
+    <nav aria-label="Main"><a href="/">Projects</a><a href="/templates">Templates</a><a href="/exports">Exports</a><a href="/settings">Settings</a></nav>
   </div>
 </header>
 <main class="app-main">

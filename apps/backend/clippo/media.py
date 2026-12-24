@@ -2,6 +2,8 @@
 
 import json
 import math
+import os
+import signal
 import subprocess
 import time
 from collections.abc import Callable
@@ -22,7 +24,7 @@ def run_media(args: list[str], heartbeat: Callable[[], None], timeout: int) -> b
     deadline = time.monotonic() + timeout
     try:
         process = subprocess.Popen(
-            args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=os.name == 'posix',
         )
     except FileNotFoundError as exc:
         raise MediaError("Install FFmpeg and FFprobe, then try again.") from exc
@@ -41,7 +43,13 @@ def run_media(args: list[str], heartbeat: Callable[[], None], timeout: int) -> b
         return stdout
     finally:
         if process.poll() is None:
-            process.kill()
+            if os.name == "posix":
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                process.kill()
             process.wait()
 
 

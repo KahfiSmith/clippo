@@ -47,7 +47,7 @@ class JobView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    state: Literal["queued", "running", "succeeded", "failed"]
+    state: Literal["queued", "running", "succeeded", "failed", "cancel_requested", "cancelled"]
     stage: str
     error: str | None
 
