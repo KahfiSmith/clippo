@@ -9,6 +9,7 @@
   type Heatmap = Schema['HeatmapView'];
   type Generation = Omit<Schema['GenerateInput'], 'request_id'>;
   type Layout = NonNullable<Generation['layout']>;
+  type Aspect = NonNullable<Generation['aspect']>;
   type Effect = NonNullable<Generation['captions']>['effect'];
   type Title = NonNullable<Generation['title_overlay']>;
   type Position = Title['position'];
@@ -18,15 +19,23 @@
     moments: Range[]; picked: string[]; seconds: number; layout: Layout; captionMode: string;
     fontId: string; color: string; size: number; effect?: Effect; pending?: { payload: string; id: string };
     title?: Title; subtitlePosition?: Position; subtitleOpacity?: number;
+    aspect?: Aspect; padding?: number; limit?: number; stroke?: string; strokeWidth?: number;
   };
 
-  let { sourceId, watchUrl, mediaReady, mediaDuration, hasAudio, transcript, onGenerated }: {
-    sourceId: string;
-    watchUrl: string;
+  let {
+    sourceId, watchUrl, mediaReady, mediaDuration, hasAudio, transcript,
+    localMode = false, workspace = false, sourcePending = false, prepareReference, onGenerated
+  }: {
+    sourceId?: string;
+    watchUrl?: string;
     mediaReady: boolean;
     mediaDuration: number;
     hasAudio: boolean;
     transcript?: Transcript;
+    localMode?: boolean;
+    workspace?: boolean;
+    sourcePending?: boolean;
+    prepareReference?: () => Promise<string>;
     onGenerated: () => Promise<void>;
   } = $props();
 
@@ -34,9 +43,15 @@
   let picked = $state<string[]>([]);
   let seconds = $state(45);
   let layout = $state<Layout>('center');
+  let aspect = $state<Aspect>('9:16');
+  let padding = $state(0);
+  let limit = $state(10);
+  let searchMode = $state<'heatmap' | 'manual'>('heatmap');
   let captionMode = $state('off');
   let fontId = $state('');
   let color = $state('#FFFFFF');
+  let stroke = $state('#101116');
+  let strokeWidth = $state<number>();
   let size = $state(56);
   let captionEffect = $state<Effect>('static');
   let subtitlePosition = $state<Position>('bottom');
@@ -48,6 +63,7 @@
   let transcripts = $state<Transcript[]>([]);
   let fonts = $state<Schema['LibraryView'][]>([]);
   let asrAvailable = $state(false);
+  let asrModel = $state('');
   let busy = $state('');
   let error = $state('');
   let message = $state('');
@@ -55,6 +71,7 @@
   let restored = $state(false);
   let active = true;
   const key = (item: Range) => `${item.start_ms}-${item.end_ms}`;
+  const settingsVisible = $derived(mediaReady || localMode);
   const selected = $derived(moments.filter((item) => picked.includes(key(item))));
   const outside = $derived(mediaReady && selected.some((item) => item.end_ms > mediaDuration));
   const versions = $derived(transcript && !transcripts.some((item) => item.id === transcript.id)
@@ -62,7 +79,7 @@
 
   onMount(() => {
     try {
-      const saved = sessionStorage.getItem(`clippo-generator-${sourceId}`);
+      const saved = sourceId && sessionStorage.getItem(`clippo-generator-${sourceId}`);
       if (saved) {
         const draft = JSON.parse(saved) as Draft;
         ({ moments, picked, seconds, layout, captionMode, fontId, color, size, pending } = draft);
@@ -70,6 +87,11 @@
         title = draft.title ?? title;
         subtitlePosition = draft.subtitlePosition ?? 'bottom';
         subtitleOpacity = draft.subtitleOpacity ?? 0;
+        aspect = draft.aspect ?? '9:16';
+        padding = draft.padding ?? 0;
+        limit = draft.limit ?? 10;
+        stroke = draft.stroke ?? '#101116';
+        strokeWidth = draft.strokeWidth;
       }
     } catch {
       // Session storage may be unavailable in private contexts.
@@ -80,25 +102,30 @@
 
   async function loadRenderSettings() {
     try {
-      [transcripts, fonts, asrAvailable] = await Promise.all([
-        api.transcripts(sourceId).then((result) => result.items),
+      const [versions, library, speech] = await Promise.all([
+        sourceId && mediaReady ? api.transcripts(sourceId).then((result) => result.items) : Promise.resolve([]),
         request<Schema['LibraryView'][]>('/library/fonts'),
-        request<{ available: boolean }>('/providers/asr').then((result) => result.available)
+        request<{ available: boolean; model?: string | null }>('/providers/asr')
       ]);
+      if (!active) return;
+      transcripts = versions;
+      fonts = library;
+      asrAvailable = speech.available;
+      asrModel = speech.model ?? '';
     } catch (cause) {
       if (active) error = errorMessage(cause);
     }
   }
 
   $effect(() => {
-    if (restored && mediaReady) void loadRenderSettings();
+    if (restored && settingsVisible) void loadRenderSettings();
   });
 
   $effect(() => {
-    if (!restored) return;
+    if (!restored || !sourceId) return;
     const draft: Draft = {
       moments, picked, seconds, layout, captionMode, fontId, color, size, effect: captionEffect, pending,
-      title, subtitlePosition, subtitleOpacity
+      title, subtitlePosition, subtitleOpacity, aspect, padding, limit, stroke, strokeWidth
     };
     try { sessionStorage.setItem(`clippo-generator-${sourceId}`, JSON.stringify(draft)); } catch { /* Optional draft. */ }
   });
@@ -139,13 +166,19 @@
   function find(event: SubmitEvent) {
     event.preventDefault();
     void perform('find', async () => {
-      const found = await request<Heatmap>(`/sources/${sourceId}/youtube/moments?seconds=${seconds}`);
+      const id = sourceId ?? await prepareReference?.();
+      if (!id) return;
+      const query = new URLSearchParams({ seconds: String(seconds) });
+      if (padding) query.set('padding', String(padding));
+      if (limit !== 10) query.set('limit', String(limit));
+      const found = await request<Heatmap>(`/sources/${id}/youtube/moments?${query}`);
       heatmapStatus = found.status;
       if (found.status !== 'available') return;
-      const retained = moments.filter((item) => item.name !== 'Most replayed' || picked.includes(key(item)));
+      const retained = moments.filter((item) => item.name !== 'Most replayed');
       const matches = found.moments.map(({ start_ms, end_ms }) => ({ name: 'Most replayed', start_ms, end_ms }));
       moments = [...new Map([...retained, ...matches].map((item) => [key(item), item])).values()];
-      if (!picked.length) picked = matches.map(key);
+      const retainedSelection = retained.filter((item) => picked.includes(key(item))).map(key);
+      picked = [...new Set([...retainedSelection, ...matches.map(key)])].slice(0, 10);
     });
   }
 
@@ -155,9 +188,19 @@
       error = 'Enter an end timestamp at least 0.1 seconds after the start.';
       return;
     }
-    error = '';
-    addMoment({ name: 'Manual moment', start_ms: Math.round(first * 1000), end_ms: Math.round(last * 1000) });
-    first = last = undefined;
+    const start = Math.round(first * 1000);
+    const end = Math.round(last * 1000);
+    void perform('range', async () => {
+      if (!localMode && !sourceId && !(await prepareReference?.())) return;
+      const duration = mediaDuration || 14_400_000;
+      if (end > duration) throw new Error('Choose a timestamp within the source duration.');
+      const localPadding = localMode ? padding * 1000 : 0;
+      addMoment({
+        name: 'Manual moment', start_ms: Math.max(0, start - localPadding),
+        end_ms: Math.min(duration, end + localPadding)
+      });
+      first = last = undefined;
+    });
   }
 
   function toggle(item: Range, checked: boolean) {
@@ -177,9 +220,9 @@
     });
   }
 
-  async function captionTranscript(mode: string) {
+  async function captionTranscript(id: string, mode: string) {
     if (mode !== 'auto') return mode;
-    let job = await send<Job>('POST', `/sources/${sourceId}/transcribe`, {});
+    let job = await send<Job>('POST', `/sources/${id}/transcribe`, {});
     while (active && ['queued', 'running', 'cancel_requested'].includes(job.state)) {
       message = 'Preparing automatic subtitles from the attached MP4…';
       await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -187,13 +230,14 @@
       job = await request<Job>(`/jobs/${job.id}`);
     }
     if (job.state !== 'succeeded') throw new Error(job.error ?? 'Automatic subtitles did not finish.');
-    transcripts = (await api.transcripts(sourceId)).items;
+    transcripts = (await api.transcripts(id)).items;
     const automatic = transcripts.find((item) => item.name === 'Offline transcription');
     if (!automatic) throw new Error('The local speech model did not return a subtitle transcript.');
     return automatic.id;
   }
 
   async function copyTimestamp(item: Range) {
+    if (!watchUrl) return;
     try {
       await navigator.clipboard.writeText(youtubeTimestamp(watchUrl, item.start_ms));
       error = '';
@@ -205,23 +249,25 @@
   }
 
   function generate() {
-    if (busy || !mediaReady || !selected.length || outside) return;
+    if (busy || !sourceId || !mediaReady || !selected.length || outside) return;
+    const id = sourceId;
     void perform('generate', async () => {
       const clips = selected.map((item, index) => ({ ...item, name: `${item.name} ${index + 1}` }));
-      const transcriptId = captionMode === 'off' ? '' : await captionTranscript(captionMode);
+      const transcriptId = captionMode === 'off' ? '' : await captionTranscript(id, captionMode);
       if (!active) return;
       const values: Generation = {
-        clips, layout,
+        clips, layout, aspect,
         title_overlay: title.text.trim() ? { ...title, text: title.text.trim() } : null,
         captions: transcriptId ? {
           transcript_id: transcriptId, font_id: fontId || null, fill: color, size,
-          effect: captionEffect, active: '#F9DE68', stroke: '#101116', y: subtitleY[subtitlePosition],
+          effect: captionEffect, active: '#F9DE68', stroke, stroke_width: strokeWidth ?? null, y: subtitleY[subtitlePosition],
           max_words: 5, offset_ms: 0, background_opacity: subtitleOpacity
         } : null
       };
       const payload = JSON.stringify(values);
       if (pending?.payload !== payload) pending = { payload, id: crypto.randomUUID() };
-      const exports = await send<Schema['ExportView'][]>('POST', `/sources/${sourceId}/youtube/generate`, {
+      const route = localMode ? `/sources/${id}/generate` : `/sources/${id}/youtube/generate`;
+      const exports = await send<Schema['ExportView'][]>('POST', route, {
         ...values, request_id: pending.id
       });
       pending = undefined;
@@ -231,22 +277,65 @@
   }
 </script>
 
-<section id="youtube-generator" class={['generator', { 'link-only': !mediaReady }]}
-  aria-label={mediaReady ? 'YouTube clip generator' : 'YouTube timestamp review'}>
+{#snippet ratioField()}
+  <label class="field"><span id="generator-aspect-label">Ratio</span>
+    <select aria-labelledby="generator-aspect-label" bind:value={aspect} disabled={!!busy}>
+      <option value="9:16">9:16 (Shorts)</option><option value="16:9">16:9</option>
+      <option value="1:1">1:1</option><option value="4:5">4:5</option>
+    </select>
+  </label>
+{/snippet}
+
+{#snippet manualFields()}
+  <form class="actions moment-actions" onsubmit={addManual}>
+    <label class="field"><span>Start time (s)</span><input type="number" min="0" max="14400" step=".001" required bind:value={first} disabled={!!busy || sourcePending} /></label>
+    <label class="field"><span>End time (s)</span><input type="number" min=".1" max={mediaDuration ? mediaDuration / 1000 : 14400} step=".001" required bind:value={last} disabled={!!busy || sourcePending} /></label>
+    {#if localMode}
+      <label class="field"><span>Padding (s)</span><input type="number" min="0" max="30" required bind:value={padding} disabled={!!busy} /></label>
+    {/if}
+    <button class="button" disabled={!!busy || sourcePending}>Add moment</button>
+  </form>
+{/snippet}
+
+<section id="youtube-generator" class={['generator', { 'single-column': !settingsVisible || workspace }]}
+  aria-label={localMode ? 'Local clip generator' : mediaReady ? 'YouTube clip generator' : 'YouTube timestamp review'}>
   <section class="pane moment-pane stack">
     <div class="section-header">
-      <h2>Find moments</h2>
-      <a class="button compact" href={watchUrl} target="_blank" rel="noopener noreferrer">Watch source on YouTube</a>
+      <h2>{localMode ? 'Clip ranges' : 'Find moments'}</h2>
+      {#if watchUrl}
+        <a class="button compact" href={watchUrl} target="_blank" rel="noopener noreferrer">Watch source on YouTube</a>
+      {/if}
     </div>
-    <form class="actions moment-actions" onsubmit={find}>
-      <label class="field"><span>Clip length (s)</span><input type="number" min="15" max="180" required bind:value={seconds} disabled={!!busy} /></label>
-      <button class="button primary" disabled={!!busy}>{busy === 'find' ? 'Finding…' : 'Find moments'}</button>
-    </form>
+    {#if !localMode}
+      <label class="field"><span id="scan-mode-label">Mode</span>
+        <select aria-labelledby="scan-mode-label" bind:value={searchMode} disabled={!!busy}>
+          <option value="heatmap">Scan heatmap (Most Replayed)</option><option value="manual">Custom start/end</option>
+        </select>
+      </label>
+    {/if}
+    {#if localMode || searchMode === 'manual'}
+      {#if !settingsVisible}{@render ratioField()}{/if}
+      {@render manualFields()}
+    {:else}
+      <form id="clipper-scan" class="actions moment-actions" onsubmit={find}>
+        {#if !settingsVisible}{@render ratioField()}{/if}
+        <label class="field"><span>Clip length (s)</span><input type="number" min="15" max="180" required bind:value={seconds} disabled={!!busy} /></label>
+        <label class="field"><span>Padding (s)</span><input type="number" min="0" max="30" required bind:value={padding} disabled={!!busy} /></label>
+        <label class="field"><span>Max moments</span><input type="number" min="1" max="10" required bind:value={limit} disabled={!!busy} /></label>
+        <button class="button primary" disabled={!!busy}>{busy === 'find' ? 'Finding…' : 'Find moments'}</button>
+      </form>
+    {/if}
+    {#if !settingsVisible}
+      <div class="ratio-guide" role="img" aria-label={`${aspect} aspect ratio guide`}>
+        <span style:aspect-ratio={aspect.replace(':', ' / ')}></span>
+        <p class="field-help">{aspect} framing guide</p>
+      </div>
+    {/if}
     {#if heatmapStatus === 'no_markers'}
       <p class="muted">No Most Replayed moments were available. Add a timestamp or use Transcript tools below.</p>
     {:else if heatmapStatus === 'unavailable'}
       <p class="muted">YouTube timing data could not be reached. Try again, add a timestamp, or use Transcript tools below.</p>
-    {:else if !moments.length}
+    {:else if !moments.length && !localMode && searchMode === 'heatmap'}
       <p class="muted">Use YouTube’s Most Replayed data or add a timestamp.</p>
     {/if}
     {#if moments.length}
@@ -259,7 +348,7 @@
                 <small class="muted">{item.name}</small>
               </span>
             {/snippet}
-            {#if mediaReady}
+            {#if mediaReady || localMode}
               <label class="moment-label">
                 <input type="checkbox" checked={picked.includes(key(item))} disabled={!!busy || (!picked.includes(key(item)) && picked.length >= 10)}
                   onchange={(event) => toggle(item, event.currentTarget.checked)} />
@@ -268,31 +357,31 @@
             {:else}
               <div class="moment-label">{@render momentTime()}</div>
             {/if}
-            <div class="actions moment-links">
+            {#if watchUrl}
+              <div class="actions moment-links">
               <a class="button compact" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer" aria-label="Open moment on YouTube">Watch <span aria-hidden="true">↗</span></a>
               <button class="button compact" aria-label="Copy timestamp" title="Copy timestamp link"
                 onclick={() => copyTimestamp(item)}>Copy</button>
-            </div>
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
     {/if}
-    <details class="disclosure">
-      <summary>Add timestamp</summary>
-      <form class="actions moment-actions" onsubmit={addManual}>
-        <label class="field"><span>Start time (s)</span><input type="number" min="0" max="14400" step=".001" required bind:value={first} disabled={!!busy} /></label>
-        <label class="field"><span>End time (s)</span><input type="number" min=".1" max={mediaDuration ? mediaDuration / 1000 : 14400} step=".001" required bind:value={last} disabled={!!busy} /></label>
-        <button class="button" disabled={!!busy}>Add moment</button>
-      </form>
-    </details>
+    {#if !localMode && searchMode === 'heatmap'}
+      <details class="disclosure">
+        <summary>Add timestamp</summary>
+        {@render manualFields()}
+      </details>
+    {/if}
   </section>
 
-  {#if mediaReady}
+  {#if settingsVisible}
     <section class="pane settings-pane stack">
       <h2>Clip settings</h2>
       <div class="settings-main">
-        <div class={['preview', { split: layout !== 'center' }]} aria-label="Vertical layout preview">
-          <span>9:16</span>
+        <div class={['preview', { split: layout !== 'center' }]} style:aspect-ratio={aspect.replace(':', ' / ')} aria-label="Layout preview">
+          <span>{aspect}</span>
           {#if layout !== 'center'}<span class="facecam">Facecam · {layout === 'split-left' ? 'left' : 'right'}</span>{/if}
           {#if title.text.trim()}
             <span class="title-preview" style:top={`${titleTop[title.position]}%`}
@@ -305,6 +394,7 @@
           {/if}
         </div>
         <div class="stack">
+          {@render ratioField()}
           <label class="field"><span id="generator-layout-label">Layout</span>
             <select aria-labelledby="generator-layout-label" bind:value={layout} disabled={!!busy}>
               <option value="center">Center crop</option>
@@ -341,10 +431,13 @@
           </div>
         </div>
       </details>
-      <details class="disclosure">
+      <details class="disclosure" open={workspace}>
         <summary>Subtitle styling</summary>
         <div class="subtitle-fields">
           {#if !asrAvailable}<p class="field-help">Configure local Whisper for automatic subtitles, or import a transcript.</p>{/if}
+          <label class="field"><span>Whisper model</span>
+            <input value={asrModel || 'No model installed'} readonly />
+          </label>
           <label class="field"><span id="generator-fontId-label">Font</span>
             <select aria-labelledby="generator-fontId-label" bind:value={fontId} disabled={!!busy}>
               <option value="">Default</option>
@@ -369,6 +462,10 @@
           <label class="field"><span>Subtitle background opacity ({subtitleOpacity}%)</span>
             <input type="range" min="0" max="100" bind:value={subtitleOpacity} disabled={!!busy} />
           </label>
+          <label class="field"><span>Stroke color</span><input type="color" bind:value={stroke} disabled={!!busy} /></label>
+          <label class="field"><span>Stroke width (px)</span>
+            <input type="number" min="0" max="12" bind:value={strokeWidth} placeholder="Auto" disabled={!!busy} />
+          </label>
           <div class="actions">
             <label class="field"><span>Text color</span><input type="color" bind:value={color} disabled={!!busy} /></label>
             <label class="field"><span>Font size</span><input type="range" min="16" max="144" bind:value={size} disabled={!!busy} /></label>
@@ -381,18 +478,20 @@
   {#if message}<p class="notice feedback" role="status">{message}</p>{/if}
   {#if error}<p class="notice error feedback" role="alert">{error}</p>{/if}
 
-  {#if mediaReady}
+  {#if settingsVisible}
     <div class="generator-footer" aria-label="Generation controls">
       <div>
         <strong>{picked.length ? `${picked.length} selected` : 'Select a moment'}</strong>
-        {#if outside}
+        {#if localMode && !mediaReady}
+          <p class="field-help">Import a video to render clips.</p>
+        {:else if outside}
           <p class="field-help">Deselect moments beyond the video’s duration.</p>
         {:else if captionMode === 'auto' && !hasAudio}
           <p class="field-help">Automatic subtitles need audio.</p>
         {/if}
       </div>
       <button class="button primary" onclick={generate}
-        disabled={!!busy || !selected.length || outside || (captionMode === 'auto' && (!asrAvailable || !hasAudio))}>
+        disabled={!!busy || !mediaReady || !selected.length || outside || (captionMode === 'auto' && (!asrAvailable || !hasAudio))}>
         {busy === 'generate' ? 'Preparing clips…' : 'Generate clips'}
       </button>
     </div>
@@ -404,7 +503,11 @@
     display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); margin-bottom: .85rem;
     border: 1px solid var(--border); border-radius: .85rem; background: var(--panel);
   }
-  .generator.link-only { grid-template-columns: minmax(0, 1fr); }
+  .generator.single-column { grid-template-columns: minmax(0, 1fr); }
+  .single-column .settings-pane { border-left: 0; border-top: 1px solid var(--border); }
+  .ratio-guide { display: flex; align-items: center; gap: .5rem; color: var(--muted); }
+  .ratio-guide span { height: 1.6rem; border: 1px solid var(--accent); border-radius: .2rem; }
+  .moment-actions select { width: 8.5rem; }
   .pane { min-width: 0; padding: 1rem; gap: .7rem; }
   .settings-pane { border-left: 1px solid var(--border); }
   .moment-pane p { font-size: .88rem; }
