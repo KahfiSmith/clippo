@@ -1,7 +1,16 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { api, errorMessage } from '$lib/api/client';
+  import { api, errorMessage, send } from '$lib/api/client';
 
+  let reference = $state('');
+  let capabilities = $state<{ video_id: string; title?: string; metadata: string; replay: string; media: string; captions: string }>();
+  let referenceError = $state('');
+  async function inspect(event: SubmitEvent) {
+    event.preventDefault();
+    referenceError = '';
+    try { capabilities = await send('POST', '/references/youtube', {url:reference}); }
+    catch (cause) { referenceError = errorMessage(cause); }
+  }
   let name = $state('');
   let busy = $state(false);
   let error = $state('');
@@ -39,3 +48,17 @@
     </button>
   </div>
 </form>
+
+<details class="panel reference">
+  <summary>Check a YouTube reference</summary>
+  <form class="stack" onsubmit={inspect}>
+    <label class="field"><span>YouTube URL</span><input type="url" required bind:value={reference} /></label>
+    <button class="button">Check capabilities</button>
+  </form>
+  {#if referenceError}<p class="notice error" role="alert">{referenceError}</p>{/if}
+  {#if capabilities}
+    <p><strong>{capabilities.title ?? capabilities.video_id}</strong></p>
+    <p class="muted">{capabilities.metadata} {capabilities.media} {capabilities.captions} {capabilities.replay}</p>
+  {/if}
+</details>
+<style>.reference { margin-top: 1rem; max-width: 37rem; } .reference form { margin-top: .65rem; }</style>

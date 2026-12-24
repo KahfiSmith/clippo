@@ -501,6 +501,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from .templates import register as register_templates
 
     register_templates(api, engine)
+    from .providers import register as register_providers
+
+    register_providers(api, engine)
     app.include_router(api)
 
     @app.get("/{path:path}", include_in_schema=False)

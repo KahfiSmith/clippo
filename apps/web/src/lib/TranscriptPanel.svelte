@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import {
-    api, errorMessage, type Transcript, type TranscriptFormat,
+    api, errorMessage, request, send, type Job, type Transcript, type TranscriptFormat,
     type TranscriptSegment, type TranscriptWord
   } from './api/client';
   import { timecode } from './format';
 
   let { sourceId, onSeek }: { sourceId: string; onSeek: (ms: number) => void } = $props();
   let file = $state<File>();
+  let asrAvailable = $state(false);
+  let asrJob = $state<Job>();
   let fileInput: HTMLInputElement;
   let language = $state('');
   let busy = $state('');
@@ -65,7 +67,29 @@
     if (item) await selectVersion(item);
   }
 
-  onMount(() => { void run('versions', loadVersions); });
+  onMount(() => {
+    void run('versions', async () => {
+      await loadVersions();
+      asrAvailable = (await request<{available: boolean}>('/providers/asr')).available;
+    });
+    const timer = setInterval(() => {
+      const current = asrJob;
+      if (!busy && current && (current.state === 'queued' || current.state === 'running')) {
+        void run('asr-status', async () => {
+          asrJob = await request<Job>(`/jobs/${current.id}`);
+          if (asrJob.state === 'succeeded') await loadVersions();
+        });
+      }
+    }, 1500);
+    return () => clearInterval(timer);
+  });
+
+  function transcribe() {
+    void run('asr', async () => {
+      asrJob = await send<Job>('POST', `/sources/${sourceId}/transcribe`, {});
+      if (asrJob.state === 'succeeded') await loadVersions();
+    });
+  }
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -153,6 +177,12 @@
       {busy === 'import' ? 'Importing…' : 'Import transcript'}
     </button>
   </form>
+  {#if asrAvailable}
+    <div class="section-header">
+      <button class="button compact" onclick={transcribe} disabled={!!busy || asrJob?.state === 'running' || asrJob?.state === 'queued'}>Transcribe with local model</button>
+      {#if asrJob}<span class="muted" role="status">{asrJob.error ?? asrJob.stage}</span>{/if}
+    </div>
+  {/if}
   {#if error}
     <p class="notice error" role="alert">
       {error}

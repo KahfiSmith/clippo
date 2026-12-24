@@ -198,6 +198,9 @@ def work_once(engine: Engine, settings: Settings) -> bool:
         if claim.kind == "analyze":
             from .analysis import process
             process(engine, claim, update_lease, require_lease)
+        elif claim.kind == "transcribe":
+            from .providers import process_transcription
+            process_transcription(engine, settings, claim, update_lease, require_lease)
         elif claim.kind in ("import", "render"):
             run_job(engine, settings, claim)
         else:

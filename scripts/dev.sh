@@ -15,7 +15,11 @@ for tool in uv pnpm ffmpeg ffprobe; do
   fi
 done
 
-uv sync --locked --project apps/backend
+backend_extras=()
+if [[ -n "${CLIPPO_ASR_MODEL:-}" ]]; then
+  backend_extras+=(--extra asr)
+fi
+uv sync --locked --project apps/backend "${backend_extras[@]}"
 pnpm --dir apps/web install --frozen-lockfile
 if [[ "$mode" == built ]]; then
   pnpm --dir apps/web build
