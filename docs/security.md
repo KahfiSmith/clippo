@@ -21,3 +21,7 @@ M0 uses synthetic media and a local preview. The replay feasibility assessment r
 - Queue claims and output publication use lease tokens. FFmpeg runs as a bounded argument-list subprocess. Normal failures remove attempt output.
 
 See [M1 evidence](specs/m1-manual-clipping/05-evidence.md) for the verification scope. Parser isolation and broader recovery and cleanup verification are part of the M6 hardening work.
+
+## Transcript Imports
+
+Transcript input uses the local mutation nonce and a 2 MiB streamed upload limit. Parsing checks UTF-8, timing bounds, and cue and word counts before writing to SQLite. Cue and word text is rendered as escaped text in the project panel. Transcript data stays in the local database.

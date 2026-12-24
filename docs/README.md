@@ -16,3 +16,4 @@ Each milestone follows specification, clarification, technical planning, task br
 
 - [M0 — Media and Caption Feasibility](specs/m0-media-spike/01-spec.md) — separate feasibility spike
 - [M1 — Manual Clipping](specs/m1-manual-clipping/01-spec.md) — Implemented
+- [M2 — Transcript Import](specs/m2-transcript-import/01-spec.md) — Implemented
