@@ -1,8 +1,10 @@
 """Transcript normalization, local persistence, and browser behavior."""
 
+import hashlib
 import json
 import os
 import shutil
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -11,7 +13,7 @@ from alembic import command
 from alembic.config import Config
 from playwright.sync_api import expect, sync_playwright
 
-from clippo.db import open_engine
+from clippo.db import new_id, open_engine, timestamp
 from clippo.storage import Settings
 from clippo.transcripts import MAX_SEGMENTS, MAX_TRANSCRIPT_BYTES, MAX_WORDS, TranscriptError, parse_transcript
 from clippo.worker import work_once
@@ -181,12 +183,30 @@ def test_migration_keeps_existing_manual_clip(tmp_path, monkeypatch, fixture_vid
     engine = open_engine(settings)
     port = get_port()
     try:
-        with packaged_app(tmp_path, port, with_worker=False) as url, httpx.Client(base_url=url) as client:
-            project_id, source_id, auth = create_source(client, fixture_video, engine, settings)
-            created = client.post(f"/api/v1/sources/{source_id}/clips", headers=auth,
-                                  json={"name": "From M1", "start_ms": 100, "end_ms": 1800})
-            assert created.status_code == 201
-            clip = created.json()
+        # Seed revision 0001 using its original columns. Running the latest API
+        # against that pre-migration schema would bypass its startup contract.
+        project_id, source_id, proxy_id, job_id, clip_id = (new_id() for _ in range(5))
+        source, with_audio = fixture_video
+        data = source.read_bytes()
+        settings.media_path("sources", source_id, ".upload").write_bytes(data)
+        settings.media_path("proxies", proxy_id).write_bytes(data)
+        facts = {"duration_ms": 4000, "width": 640, "height": 360, "fps": 25, "has_audio": with_audio}
+        clip = {"id": clip_id, "name": "From M1", "start_ms": 100, "end_ms": 1800, "revision": 1}
+        now = timestamp()
+        with sqlite3.connect(settings.root / "clippo.db") as db:
+            db.execute("INSERT INTO projects (id,name,created_at) VALUES (?,?,?)", (project_id, "Existing M1", now))
+            db.executemany("INSERT INTO assets (id,kind,bytes,sha256) VALUES (?,?,?,?)", [
+                (source_id, "sources", len(data), hashlib.sha256(data).hexdigest()),
+                (proxy_id, "proxies", len(data), None),
+            ])
+            db.execute("""INSERT INTO sources (id,project_id,name,created_at,original_id,proxy_id,metadata_json)
+                          VALUES (?,?,?,?,?,?,?)""",
+                       (source_id, project_id, source.name, now, source_id, proxy_id, json.dumps(facts)))
+            db.execute("""INSERT INTO jobs (id,source_id,kind,state,stage,attempts,created_at)
+                          VALUES (?,?,'import','succeeded','ready',1,?)""", (job_id, source_id, now))
+            db.execute("""INSERT INTO clips (id,source_id,name,start_ms,end_ms,revision,created_at)
+                          VALUES (?,?,?,?,?,?,?)""",
+                       (clip_id, source_id, clip["name"], clip["start_ms"], clip["end_ms"], 1, now))
 
         command.upgrade(config, "head")
         command.check(config)

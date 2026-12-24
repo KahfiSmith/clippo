@@ -134,6 +134,18 @@ def test_browser_podcast_to_batch_export(settings, tmp_path):
             page.get_by_role("button", name="Find clips").click()
             accept = page.get_by_role("button", name="Accept as clip").first
             expect(accept).to_be_visible(timeout=20_000)
+            candidate_preview = page.get_by_role("button", name="Preview 00:", exact=False).first
+            end_stamp = candidate_preview.inner_text().split("–")[1].strip()
+            minute, seconds = end_stamp.split(":")
+            stop = int(minute) * 60 + float(seconds)
+            page.locator("video").evaluate("video => video.playbackRate = 16")
+            candidate_preview.click()
+            page.wait_for_function(
+                """end => {
+                    const video = document.querySelector('video');
+                    return video.paused && Math.abs(video.currentTime - end) < .06;
+                }""", arg=stop,
+            )
             accept.click()
             page.get_by_role("link", name="Open editor").last.click()
 
@@ -142,7 +154,34 @@ def test_browser_podcast_to_batch_export(settings, tmp_path):
             page.get_by_label("Source start (s)").press("Tab")
             page.get_by_label("Source end (s)").fill("2.5")
             page.get_by_label("Source end (s)").press("Tab")
+            source_id = page.request.get(project_url.replace("/projects/", "/api/v1/projects/")).json()["source"]["id"]
+            storyboard = page.request.get(f"{url}/api/v1/sources/{source_id}/storyboard")
+            assert storyboard.ok
+            with Image.open(BytesIO(storyboard.body())) as strip:
+                assert strip.size == (1024, 72)
+
+            trim = page.get_by_role("button", name="Drag trim end")
+            trim.scroll_into_view_if_needed()
+            grip = trim.bounding_box()
+            x, y = grip["x"] + grip["width"] / 2, grip["y"] + grip["height"] / 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + 22, y, steps=4)
+            page.mouse.up()
+            assert float(page.get_by_label("Source end (s)").input_value()) > 2.5
+            page.get_by_role("button", name="Undo").click()
+            expect(page.get_by_label("Source end (s)")).to_have_value("2.5")
+
             page.get_by_role("button", name="Add text").click()
+            move = page.get_by_role("button", name="Drag selected layer")
+            move.scroll_into_view_if_needed()
+            grip = move.bounding_box()
+            x, y = grip["x"] + grip["width"] / 2, grip["y"] + grip["height"] / 2
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + 14, y, steps=4)
+            page.mouse.up()
+            assert float(page.get_by_label("Left (%)").input_value()) > 10
             page.get_by_label("Overlay text").fill("Podcast clip")
             page.get_by_label("Overlay text").press("Tab")
             page.get_by_role("button", name="Undo").click()
@@ -166,6 +205,7 @@ def test_browser_podcast_to_batch_export(settings, tmp_path):
             batch.get_by_role("combobox", name="Template").select_option(label="My Podcast · v1")
             batch.get_by_role("button", name="Preview template").click()
             expect(batch.get_by_text("Second cut · 9:16", exact=False)).to_be_visible()
+            expect(batch.get_by_role("img", name="Rendered template preview")).to_be_visible()
             batch.get_by_role("button", name="Apply template").click()
             expect(batch.get_by_text("Applied template to 2 clips.")).to_be_visible()
             batch.get_by_role("button", name="Export selected").click()
