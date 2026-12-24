@@ -1,8 +1,14 @@
 # Local Operations
 
-Use **Exports** to review job state and cancel active work or retry failed exports. Output files publish only after successful verification and lease checks. Batch jobs have independent results.
+Use **Exports** to review job state and encoder progress and cancel active work or retry failed exports. Output files publish only after successful verification and lease checks. Batch jobs have independent results.
 
-Use **Settings** for dependency and disk diagnostics. Inspect cleanup candidates before removal. Cleanup handles eligible unreferenced proxy, export, and temporary MP4 files when the queue is idle. Originals, registered assets, and database records stay in managed storage.
+Use **Settings** for dependency and disk diagnostics. Inspect cleanup candidates before removal. Cleanup handles eligible unreferenced proxy, export, and temporary MP4 files when the queue is idle. Cleanup preserves registered files and stored source copies. It can remove eligible orphan sources and thumbnails left by an interrupted explicit deletion.
+
+## Projects and Trash
+
+Rename projects from the project list. Moving a project to **Trash** keeps its media and allows restoration. To permanently delete it, enter the exact project name from Trash. Clippo removes project revisions, analysis, transcripts, managed source copies, proxies, thumbnails, and exports. It keeps the video file originally selected on your device and shared library assets. Finish or cancel active project jobs before moving it to Trash.
+
+The interface reports **Worker offline** when the local worker stops recording a heartbeat. Queued work becomes eligible again when the worker returns.
 
 ## Backup and Restore
 

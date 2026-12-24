@@ -6,7 +6,9 @@ Clippo serves the local API under `/api/v1`. The packaged app uses the API's ori
 | --- | --- | --- |
 | GET | `/session` | Issue a nonce for local mutations |
 | GET, POST | `/projects` | List and create projects |
-| GET | `/projects/{id}` | Read source, clips, and export status |
+| GET, PATCH | `/projects/{id}` | Read or rename an active project |
+| POST | `/projects/{id}/trash`, `/projects/{id}/restore` | Hide or restore a project |
+| DELETE | `/projects/{id}` | Purge a trashed project's managed data after exact-name confirmation |
 | POST | `/projects/{id}/sources/upload?filename=...` | Stream one local video as `application/octet-stream` with `Content-Length` |
 | GET | `/sources/{id}` | Read source metadata and import job |
 | POST | `/sources/{id}/clips` | Create a manual clip |
@@ -43,10 +45,11 @@ See [the M2 spec](specs/m2-transcript-import/01-spec.md) for the Clippo JSON sch
 
 - `GET|PUT /clips/{id}/document` reads or saves a complete editor document with an expected revision. Manual trim clients can continue using `/clips/{id}/editor`.
 - `GET /clips/{id}/caption-frame` returns the shared raster layer for a saved frame. `GET /clips/{id}/caption-file` downloads plain text captions.
-- `/templates` provides CRUD, JSON and portable asset bundles, and batch application. An apply request can preview the result before saving it.
+- `/templates` provides CRUD, JSON and portable asset bundles, and batch application. An apply request can preview the result before saving it. `POST /templates/{id}/preview-frame` provides a rendered PNG for one proposed clip.
 - `POST /exports/batch` captures the requested clip revisions and places independent jobs in the persistent queue.
-- `GET /jobs/events` streams activity snapshots. `POST /jobs/{id}/cancel` and `POST /jobs/{id}/retry` control eligible jobs.
+- `GET /jobs/events` streams activity snapshots with encoder progress. `GET /worker/status` reports the worker heartbeat. `POST /jobs/{id}/cancel` and `POST /jobs/{id}/retry` control eligible jobs.
 - `GET /diagnostics` reports local capabilities. `GET|POST /storage/cleanup` previews and removes eligible orphan renders using a matching preview stamp.
+- `GET /sources/{id}/storyboard` serves the cached timeline contact sheet generated from the source proxy.
 
 Regenerate the TypeScript contract after changing API schemas.
 

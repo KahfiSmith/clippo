@@ -10,7 +10,7 @@ The main supported workflow uses an authorized prerecorded video and timed trans
 
 | Check | Result |
 | --- | --- |
-| `./scripts/verify.sh` | OpenAPI client matched, Svelte checks reported zero errors and warnings, the static build completed, and all 30 automated tests passed. |
+| `./scripts/verify.sh` | OpenAPI client matched, Svelte checks reported zero errors and warnings, the static build completed, and all 32 automated tests passed. |
 | Packaged browser | Imported a prerecorded synthetic timeline, ranked clips, accepted a candidate, edited layout and captions, saved a template, applied it to two clips, downloaded two playable portrait H.264 outputs, and reopened the project after restart. |
 | Caption render | Compared four decoded frames for each of the five effects against the shared raster preview, using the installed Liberation Sans Bold font. Measured text bounds stayed within four output pixels on these frames. |
 | Existing data | Upgraded an M1 database and exercised transcript import and export against the original clip. |
@@ -18,6 +18,8 @@ The main supported workflow uses an authorized prerecorded video and timed trans
 | Frontend dependency audit | The SvelteKit upgrade resolved the high-severity advisory found during release verification. The follow-up pnpm audit returned no known vulnerabilities. [SvelteKit advisory](https://github.com/sveltejs/kit/security/advisories/GHSA-3r8g-jcqq-3p5j) |
 | Queue and disk | Verified expired cancellation, retry, stale cleanup rejection, preservation of the managed original and proxy, and backup verification and restore into a fresh directory. |
 | Templates | Verified a portable image bundle round trip. A batch apply with a stale revision rolled back the earlier clip update. |
+
+The follow-up browser run also verified a bounded candidate preview, storyboard availability, drag-to-trim with undo, layer repositioning, and actual template preview pixels. A 1080 × 1920 captioned export with Liberation Serif produced monotonic FFmpeg progress. API checks covered project rename, trash, restore, confirmed removal of managed files, and stale-worker detection.
 
 A separate VFR fixture with a 90-degree rotation was imported as a 180 × 320 preview and retained its presentation duration.
 
@@ -36,6 +38,6 @@ Clippo returned ten suggestions at the default cutoff and rendered source time 0
 
 ## Provider and Release Limits
 
-- The main local flow uses an imported transcript. The Faster Whisper adapter is opt-in and requires a complete local model directory. This verification environment did not have a configured model for a real ASR run. [Faster Whisper local model guidance](https://github.com/SYSTRAN/faster-whisper)
+- The main local flow uses an imported transcript. Offline ASR remains opt-in. An isolated CPU INT8 test with the Systran Whisper Tiny model transcribed the local speech fixture to 11 estimated word timestamps. A repeated request reused the successful job. The default running instance uses imported transcripts unless a model is configured. [Systran model card](https://huggingface.co/Systran/faster-whisper-tiny)
 - YouTube reference inspection supports metadata with an authorized API key. The no-key path and accepted URL forms were verified locally. Replay stays unavailable through the configured provider. [YouTube Data API video resource](https://developers.google.com/youtube/data/reference/rest/v3/videos)
 - The application is served on loopback. The final build is ready for the product owner's manual test of the local workflow.

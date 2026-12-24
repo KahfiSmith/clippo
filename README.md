@@ -16,7 +16,7 @@ Open <http://127.0.0.1:8765>. The launcher installs locked dependencies, applies
 
 1. Create a project and import an authorized MP4.
 2. Import an SRT, WebVTT, or Clippo JSON transcript. Open **Suggested clips**, choose the transcript, and select **Find clips**.
-3. Preview and accept candidates. Open a saved clip's editor to set framing, layer text or images, and choose a caption effect.
+3. Play and accept candidates. Open a saved clip's editor to drag trim handles and layers, set framing, and choose a caption effect.
 4. Save a reusable template from the editor. Select multiple clips on the project page, preview and apply the template, then select **Export selected**.
 5. Open **Exports** to track jobs and download completed files.
 
