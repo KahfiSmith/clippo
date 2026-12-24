@@ -14,7 +14,7 @@ Open <http://127.0.0.1:8765>. The launcher installs locked dependencies, applies
 
 ## Use the Clipper workspace
 
-The home page starts in **YouTube link** mode. Paste a link, choose a ratio, and find Most Replayed moments. Ratio sets the on-page framing guide. Clip length, padding, and the maximum number of moments control the search. Choose **Custom start/end** for a manual timestamp. Use **Watch** to open the original YouTube video or **Copy** to share a timestamp link.
+The home page starts in **YouTube link** mode. Paste a link, choose a ratio, and select **Scan heatmap** to find Most Replayed moments. Ratio sets the on-page framing guide. Clip length, padding, and the maximum number of moments control the search. Choose **Custom start/end** for a manual timestamp. Use **Watch** to open the original YouTube video or **Copy** to share a timestamp link.
 
 Switch to **Local MP4** to import a recording and make a clip. Enter its start and end times in seconds, optionally add padding, and select **Add moment**. Set the output ratio, crop, title and subtitle settings, then choose **Generate clips**. The workspace shows export progress and lets you play or download the render. A configured local Whisper model can produce automatic subtitles, and timed transcripts can be imported under **Transcript tools**.
 

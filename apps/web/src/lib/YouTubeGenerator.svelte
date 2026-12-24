@@ -7,6 +7,7 @@
   type Schema = components['schemas'];
   type Range = Schema['TrimInput'];
   type Heatmap = Schema['HeatmapView'];
+  type ReviewMoment = Range & { score?: number };
   type Generation = Omit<Schema['GenerateInput'], 'request_id'>;
   type Layout = NonNullable<Generation['layout']>;
   type Aspect = NonNullable<Generation['aspect']>;
@@ -16,7 +17,7 @@
   const subtitleY: Record<Position, number> = { top: .16, center: .5, bottom: .78 };
   const titleTop: Record<Position, number> = { top: 8, center: 44.5, bottom: 81 };
   type Draft = {
-    moments: Range[]; picked: string[]; seconds: number; layout: Layout; captionMode: string;
+    moments: ReviewMoment[]; video?: Heatmap['video']; picked: string[]; seconds: number; layout: Layout; captionMode: string;
     fontId: string; color: string; size: number; effect?: Effect; pending?: { payload: string; id: string };
     title?: Title; subtitlePosition?: Position; subtitleOpacity?: number;
     aspect?: Aspect; padding?: number; limit?: number; stroke?: string; strokeWidth?: number;
@@ -39,7 +40,8 @@
     onGenerated: () => Promise<void>;
   } = $props();
 
-  let moments = $state<Range[]>([]);
+  let moments = $state<ReviewMoment[]>([]);
+  let video = $state<Heatmap['video']>();
   let picked = $state<string[]>([]);
   let seconds = $state(45);
   let layout = $state<Layout>('center');
@@ -72,6 +74,7 @@
   let active = true;
   const key = (item: Range) => `${item.start_ms}-${item.end_ms}`;
   const settingsVisible = $derived(mediaReady || localMode);
+  const thumbnail = $derived(watchUrl ? `https://i.ytimg.com/vi/${encodeURIComponent(new URL(watchUrl).searchParams.get('v') ?? '')}/mqdefault.jpg` : undefined);
   const selected = $derived(moments.filter((item) => picked.includes(key(item))));
   const outside = $derived(mediaReady && selected.some((item) => item.end_ms > mediaDuration));
   const versions = $derived(transcript && !transcripts.some((item) => item.id === transcript.id)
@@ -83,6 +86,7 @@
       if (saved) {
         const draft = JSON.parse(saved) as Draft;
         ({ moments, picked, seconds, layout, captionMode, fontId, color, size, pending } = draft);
+        video = draft.video;
         captionEffect = draft.effect ?? 'static';
         title = draft.title ?? title;
         subtitlePosition = draft.subtitlePosition ?? 'bottom';
@@ -124,7 +128,7 @@
   $effect(() => {
     if (!restored || !sourceId) return;
     const draft: Draft = {
-      moments, picked, seconds, layout, captionMode, fontId, color, size, effect: captionEffect, pending,
+      moments, video, picked, seconds, layout, captionMode, fontId, color, size, effect: captionEffect, pending,
       title, subtitlePosition, subtitleOpacity, aspect, padding, limit, stroke, strokeWidth
     };
     try { sessionStorage.setItem(`clippo-generator-${sourceId}`, JSON.stringify(draft)); } catch { /* Optional draft. */ }
@@ -173,9 +177,10 @@
       if (limit !== 10) query.set('limit', String(limit));
       const found = await request<Heatmap>(`/sources/${id}/youtube/moments?${query}`);
       heatmapStatus = found.status;
+      video = found.video ?? video;
       if (found.status !== 'available') return;
       const retained = moments.filter((item) => item.name !== 'Most replayed');
-      const matches = found.moments.map(({ start_ms, end_ms }) => ({ name: 'Most replayed', start_ms, end_ms }));
+      const matches = found.moments.map((item) => ({ ...item, name: 'Most replayed' }));
       moments = [...new Map([...retained, ...matches].map((item) => [key(item), item])).values()];
       const retainedSelection = retained.filter((item) => picked.includes(key(item))).map(key);
       picked = [...new Set([...retainedSelection, ...matches.map(key)])].slice(0, 10);
@@ -252,7 +257,9 @@
     if (busy || !sourceId || !mediaReady || !selected.length || outside) return;
     const id = sourceId;
     void perform('generate', async () => {
-      const clips = selected.map((item, index) => ({ ...item, name: `${item.name} ${index + 1}` }));
+      const clips = selected.map(({ name, start_ms, end_ms }, index) => ({
+        name: `${name} ${index + 1}`, start_ms, end_ms
+      }));
       const transcriptId = captionMode === 'off' ? '' : await captionTranscript(id, captionMode);
       if (!active) return;
       const values: Generation = {
@@ -297,15 +304,72 @@
   </form>
 {/snippet}
 
-<section id="youtube-generator" class={['generator', { 'single-column': !settingsVisible || workspace }]}
+{#snippet momentList()}
+  <ul class="moment-list" aria-label="Available moments">
+    {#each moments as item (key(item))}
+      <li class="moment">
+        {#if !settingsVisible && thumbnail}
+          <div class="segment-thumbnail">
+            <img src={thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" />
+            <span class="mono">{timecode(item.start_ms)}</span>
+          </div>
+        {/if}
+        {#snippet momentTime()}
+          <span>
+            <strong class="mono">{timecode(item.start_ms)} → {timecode(item.end_ms)}</strong>
+            <small class="muted">{Math.round((item.end_ms - item.start_ms) / 1000)}s · {item.name}</small>
+          </span>
+        {/snippet}
+        {#if settingsVisible}
+          <label class="moment-label">
+            <input type="checkbox" checked={picked.includes(key(item))} disabled={!!busy || (!picked.includes(key(item)) && picked.length >= 10)}
+              onchange={(event) => toggle(item, event.currentTarget.checked)} />
+            {@render momentTime()}
+          </label>
+        {:else}
+          <div class="moment-label">{@render momentTime()}</div>
+        {/if}
+        {#if watchUrl}
+          <div class="actions moment-links">
+            {#if !settingsVisible && item.score !== undefined}
+              <span class="score" aria-label="Most Replayed score {item.score.toFixed(2)}">{item.score.toFixed(2)}</span>
+            {/if}
+            <a class="button compact" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer"
+              aria-label="Open moment on YouTube">Preview ↗</a>
+            <button class="button compact" aria-label="Copy timestamp" title="Copy timestamp link"
+              onclick={() => copyTimestamp(item)}>Copy</button>
+          </div>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+<section id="youtube-generator" class={['generator', { 'single-column': !settingsVisible || workspace, 'reference-review': !settingsVisible }]}
   aria-label={localMode ? 'Local clip generator' : mediaReady ? 'YouTube clip generator' : 'YouTube timestamp review'}>
   <section class="pane moment-pane stack">
-    <div class="section-header">
-      <h2>{localMode ? 'Clip ranges' : 'Find moments'}</h2>
-      {#if watchUrl}
-        <a class="button compact" href={watchUrl} target="_blank" rel="noopener noreferrer">Watch source on YouTube</a>
-      {/if}
-    </div>
+    {#if !settingsVisible && watchUrl}
+      <div class="reference-source">
+        {#if thumbnail}<img src={thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" />{/if}
+        <div>
+          <h2>{video?.title ?? 'YouTube video'}</h2>
+          {#if video?.channel || video?.duration_ms}
+            <p class="field-help">
+              {video?.channel ?? ''}{video?.channel && video?.duration_ms ? ' · ' : ''}
+              {video?.duration_ms ? timecode(video.duration_ms) : ''}
+            </p>
+          {/if}
+          <a class="source-link" href={watchUrl} target="_blank" rel="noopener noreferrer">Watch source on YouTube ↗</a>
+        </div>
+      </div>
+    {:else if settingsVisible}
+      <div class="section-header">
+        <h2>{localMode ? 'Clip ranges' : 'Find moments'}</h2>
+        {#if watchUrl}
+          <a class="button compact" href={watchUrl} target="_blank" rel="noopener noreferrer">Watch source on YouTube</a>
+        {/if}
+      </div>
+    {/if}
     {#snippet scanModeField()}
       <label class="field scan-mode"><span id="scan-mode-label">Mode</span>
         <select aria-labelledby="scan-mode-label" bind:value={searchMode} disabled={!!busy}>
@@ -315,23 +379,31 @@
     {/snippet}
     {#if localMode || searchMode === 'manual'}
       {#if !localMode}
-        <div class="actions moment-actions">
+        <div class={['actions moment-actions', { 'scan-fields manual-mode': !settingsVisible }]}>
           {@render scanModeField()}
           {#if !settingsVisible}{@render ratioField()}{/if}
         </div>
       {/if}
       {@render manualFields()}
     {:else}
-      <form id="clipper-scan" class="actions moment-actions" onsubmit={find}>
+      <form id="clipper-scan" class={['actions moment-actions', { 'scan-fields': !settingsVisible }]} onsubmit={find}>
         {@render scanModeField()}
         {#if !settingsVisible}{@render ratioField()}{/if}
         <label class="field"><span>Clip length (s)</span><input type="number" min="15" max="180" required bind:value={seconds} disabled={!!busy} /></label>
         <label class="field"><span>Padding (s)</span><input type="number" min="0" max="30" required bind:value={padding} disabled={!!busy} /></label>
         <label class="field"><span>Max moments</span><input type="number" min="1" max="10" required bind:value={limit} disabled={!!busy} /></label>
-        <button class="button primary" disabled={!!busy}>{busy === 'find' ? 'Finding…' : 'Find moments'}</button>
+        <div class="scan-actions">
+          <button class="button primary" disabled={!!busy}>{busy === 'find' ? 'Scanning…' : 'Scan heatmap'}</button>
+          {#if !settingsVisible}
+            <div class="ratio-guide" role="img" aria-label={`${aspect} aspect ratio guide`}>
+              <span style:aspect-ratio={aspect.replace(':', ' / ')}></span>
+              <p class="field-help">{aspect} framing guide</p>
+            </div>
+          {/if}
+        </div>
       </form>
     {/if}
-    {#if !settingsVisible}
+    {#if !settingsVisible && searchMode === 'manual'}
       <div class="ratio-guide" role="img" aria-label={`${aspect} aspect ratio guide`}>
         <span style:aspect-ratio={aspect.replace(':', ' / ')}></span>
         <p class="field-help">{aspect} framing guide</p>
@@ -341,39 +413,8 @@
       <p class="muted">No Most Replayed moments were available. Add a timestamp or use Transcript tools below.</p>
     {:else if heatmapStatus === 'unavailable'}
       <p class="muted">YouTube timing data could not be reached. Try again, add a timestamp, or use Transcript tools below.</p>
-    {:else if !moments.length && !localMode && searchMode === 'heatmap'}
-      <p class="muted">Use YouTube’s Most Replayed data or add a timestamp.</p>
     {/if}
-    {#if moments.length}
-      <ul class="moment-list" aria-label="Available moments">
-        {#each moments as item (key(item))}
-          <li class="moment">
-            {#snippet momentTime()}
-              <span>
-                <strong class="mono">{timecode(item.start_ms)}–{timecode(item.end_ms)}</strong>
-                <small class="muted">{item.name}</small>
-              </span>
-            {/snippet}
-            {#if mediaReady || localMode}
-              <label class="moment-label">
-                <input type="checkbox" checked={picked.includes(key(item))} disabled={!!busy || (!picked.includes(key(item)) && picked.length >= 10)}
-                  onchange={(event) => toggle(item, event.currentTarget.checked)} />
-                {@render momentTime()}
-              </label>
-            {:else}
-              <div class="moment-label">{@render momentTime()}</div>
-            {/if}
-            {#if watchUrl}
-              <div class="actions moment-links">
-              <a class="button compact" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer" aria-label="Open moment on YouTube">Watch <span aria-hidden="true">↗</span></a>
-              <button class="button compact" aria-label="Copy timestamp" title="Copy timestamp link"
-                onclick={() => copyTimestamp(item)}>Copy</button>
-              </div>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
+    {#if settingsVisible && moments.length}{@render momentList()}{/if}
     {#if !localMode && searchMode === 'heatmap'}
       <details class="disclosure">
         <summary>Add timestamp</summary>
@@ -381,6 +422,20 @@
       </details>
     {/if}
   </section>
+
+  {#if !settingsVisible}
+    <section class="panel segment-panel" aria-label="Segments">
+      <div class="section-header">
+        <h2>Segments</h2>
+        <span class="field-help">{moments.length} {moments.length === 1 ? 'segment' : 'segments'}</span>
+      </div>
+      {#if moments.length}
+        {@render momentList()}
+      {:else}
+        <p class="field-help">Scan for Most Replayed moments or enter a time range.</p>
+      {/if}
+    </section>
+  {/if}
 
   {#if settingsVisible}
     <section class="pane settings-pane stack">
@@ -510,6 +565,36 @@
     border: 1px solid var(--border); border-radius: .85rem; background: var(--panel);
   }
   .generator.single-column { grid-template-columns: minmax(0, 1fr); }
+  .generator.reference-review { border: 0; background: transparent; gap: .75rem; }
+  .reference-review .moment-pane, .segment-panel { border: 1px solid #40354e; border-radius: .85rem; background: #171424; }
+  .reference-source {
+    display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .75rem; align-items: center;
+    padding: .6rem; border: 1px solid #40354e; border-radius: .68rem; background: #110f1e;
+  }
+  .reference-source img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .48rem; }
+  .reference-source h2 { overflow-wrap: anywhere; }
+  .source-link { color: var(--accent); font-size: .8rem; display: inline-block; margin-top: .25rem; }
+  .source-link:hover { text-decoration: underline; }
+  .reference-review .scan-fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .65rem; }
+  .scan-fields .field { grid-column: span 2; }
+  .scan-fields .field:nth-child(-n + 2) { grid-column: span 3; }
+  .scan-fields input, .scan-fields select { width: 100%; }
+  .scan-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
+  .scan-fields .scan-actions { grid-column: 1 / -1; }
+  .segment-panel .section-header { margin-bottom: .6rem; }
+  .segment-panel .moment-list { display: grid; gap: .45rem; max-height: min(43vh, 27rem); }
+  .segment-panel .moment {
+    display: grid; grid-template-columns: clamp(4.25rem, 16%, 7rem) minmax(0, 1fr) auto; gap: .65rem;
+    padding: .45rem; border: 1px solid #40354e; border-radius: .65rem; background: #110f1e;
+  }
+  .segment-panel .moment:has(:focus-visible), .segment-panel .moment:hover { border-color: #8c6abb; }
+  .segment-thumbnail { position: relative; overflow: hidden; border-radius: .45rem; background: var(--field); }
+  .segment-thumbnail img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; }
+  .segment-thumbnail span {
+    position: absolute; inset: auto auto .2rem .2rem; padding: .08rem .25rem;
+    background: #000c; border-radius: .25rem; font-size: .65rem;
+  }
+  .score { color: var(--accent); padding: .12rem .38rem; border: 1px solid #66507e; border-radius: 1rem; font-size: .74rem; }
   .single-column .settings-pane { border-left: 0; border-top: 1px solid var(--border); }
   .ratio-guide { display: flex; align-items: center; gap: .5rem; color: var(--muted); }
   .ratio-guide span { height: 1.6rem; border: 1px solid var(--accent); border-radius: .2rem; }
@@ -562,6 +647,12 @@
     .settings-pane { border-left: 0; border-top: 1px solid var(--border); }
     .pane { padding: .75rem; }
     .generator-footer { padding-inline: .75rem; }
+    .reference-review .scan-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .scan-fields .field, .scan-fields .field:nth-child(-n + 2) { grid-column: auto; }
+    .scan-fields .field.scan-mode { grid-column: 1 / -1; }
+    .segment-panel .moment { grid-template-columns: 4.5rem minmax(0, 1fr); }
+    .segment-panel .moment-links { grid-column: 2; justify-content: start; }
+    .segment-thumbnail { grid-row: span 2; }
     .moment-list { max-height: 10rem; }
   }
 </style>

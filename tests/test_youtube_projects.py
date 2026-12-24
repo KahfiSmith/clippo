@@ -14,7 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 from clippo.captions import CaptionStyle, Painter, Word
 from clippo.editor_render import graphics_file
 from clippo.youtube_generator import GenerateInput, document_for
-from clippo.youtube_heatmap import heatmap_moments
+from clippo.youtube_heatmap import heatmap_moments, video_metadata
 
 from test_m1 import ffmpeg, fixture_video, get_port, headers, packaged_app, settings
 
@@ -80,7 +80,7 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
         page.get_by_label("YouTube URL").fill("https://youtu.be/abcdefghijk")
         page.get_by_label("Ratio", exact=True).select_option("1:1")
         expect(page.get_by_label("1:1 aspect ratio guide")).to_be_visible()
-        page.get_by_role("button", name="Find moments").click()
+        page.get_by_role("button", name="Scan heatmap").click()
         expect(page.get_by_role("link", name="Watch source on YouTube")).to_be_visible()
         page.get_by_role("link", name="Projects", exact=True).click()
         page.get_by_role("link", name="YouTube abcdefghijk", exact=False).click()
@@ -160,6 +160,18 @@ def test_public_heatmap_ranks_and_bounds_moments(wrapped):
     assert heatmap_moments('{"markers":[{"kind":"chapter"}]}', 45_000) == []
 
 
+def test_heatmap_video_card_metadata_uses_matching_public_details():
+    details = {"videoId": "abcdefghijk", "title": "Podcast episode", "author": "Example channel",
+               "lengthSeconds": "3003"}
+    page = f'<script>var ytInitialPlayerResponse = {json.dumps({"videoDetails": details})};</script>'
+    parsed = video_metadata(page, "abcdefghijk")
+    assert parsed.model_dump() == {
+        "title": "Podcast episode", "channel": "Example channel", "duration_ms": 3_003_000,
+    }
+    assert video_metadata(page, "zyxwvutsrqp") is None
+    assert video_metadata("<html>Missing metadata</html>", "abcdefghijk") is None
+
+
 def test_text_and_timed_subtitles_render_translucent_strips(tmp_path):
     options = GenerateInput(
         request_id=uuid4(), clips=[{"name": "Title test", "start_ms": 0, "end_ms": 1_000}],
@@ -202,20 +214,25 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.set_default_timeout(20_000)
         moments_url = f"{url}/api/v1/sources/{source_id}/youtube/moments?seconds=45"
         page.route(moments_url, lambda intercepted: intercepted.fulfill(
-            json={"status": "available", "moments": [{"start_ms": 1500, "end_ms": 2900, "score": .92}]},
+            json={
+                "status": "available", "moments": [{"start_ms": 1500, "end_ms": 2900, "score": .92}],
+                "video": {"title": "Example podcast", "channel": "Example channel", "duration_ms": 50_000},
+            },
         ))
         page.route(moments_url, lambda intercepted: intercepted.fulfill(
             json={"status": "no_markers", "moments": []},
         ), times=1)
         page.goto(f"{url}/projects/{project['id']}")
         expect(page.get_by_label("Transcript file")).to_be_hidden()
-        page.get_by_role("button", name="Find moments").click()
+        page.get_by_role("button", name="Scan heatmap").click()
         expect(page.get_by_text("No Most Replayed moments", exact=False)).to_be_visible()
         page.get_by_text("Add timestamp", exact=True).click()
         page.get_by_label("Start time (s)").fill("1.5")
         page.get_by_label("End time (s)").fill("2.9")
         page.get_by_role("button", name="Add moment", exact=True).click()
-        page.get_by_role("button", name="Find moments").click()
+        page.get_by_role("button", name="Scan heatmap").click()
+        expect(page.get_by_role("heading", name="Example podcast")).to_be_visible()
+        expect(page.get_by_role("region", name="Segments").get_by_text("0.92", exact=True)).to_be_visible()
         timestamp_url = "https://www.youtube.com/watch?v=abcdefghijk&t=1s"
         expect(page.get_by_role("link", name="Open moment on YouTube")).to_have_attribute("href", timestamp_url)
         page.get_by_role("button", name="Copy timestamp").click()
