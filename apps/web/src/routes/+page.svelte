@@ -14,12 +14,10 @@
   let deletion = $state<{ projects: Project[]; bulk: boolean }>();
   let selectedIds = $state(new Set<string>());
   let deletionErrors = $state<{ id: string; name: string; reason: string }[]>([]);
-  let confirmationInput: HTMLInputElement | undefined = $state();
+  let cancelDeletionButton: HTMLButtonElement | undefined = $state();
   let name = $state('');
-  let confirmed = $state('');
   const selected = $derived(trash.filter(({ id }) => selectedIds.has(id)));
   const allSelected = $derived(trash.length > 0 && selected.length === trash.length);
-  const confirmation = $derived(deletion?.bulk ? 'DELETE' : deletion?.projects[0].name);
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
   async function load() {
     loading = true;
@@ -68,15 +66,14 @@
   async function confirmDeletion(projects: Project[], bulk: boolean) {
     if (busy || !projects.length) return;
     deletion = { projects, bulk };
-    confirmed = '';
     await tick();
-    confirmationInput?.focus();
+    cancelDeletionButton?.focus();
   }
 
   function purge(event: SubmitEvent) {
     event.preventDefault();
     const batch = deletion;
-    if (!batch || confirmed !== confirmation) return;
+    if (!batch) return;
     void perform(async () => {
       const removedIds = new Set<string>();
       let unavailable = 0;
@@ -207,13 +204,9 @@
             </ul>
           {/if}
           <p class="muted">This removes managed source copies, transcripts, clips, analysis history, and exports from Clippo.</p>
-          <label class="field">
-            <span>{deletion.bulk ? 'Type DELETE to confirm' : 'Type the project name to confirm'}</span>
-            <input bind:this={confirmationInput} bind:value={confirmed} maxlength="120" autocomplete="off" disabled={busy} required />
-          </label>
           <div class="actions">
-            <button type="button" class="button" disabled={busy} onclick={() => { deletion = undefined; }}>Cancel</button>
-            <button class="button primary" disabled={busy || confirmed !== confirmation}>
+            <button type="button" class="button" bind:this={cancelDeletionButton} disabled={busy} onclick={() => { deletion = undefined; }}>Cancel</button>
+            <button class="button primary" disabled={busy}>
               {busy ? 'Deleting…' : 'Confirm permanent deletion'}
             </button>
           </div>

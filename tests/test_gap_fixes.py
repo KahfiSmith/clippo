@@ -137,16 +137,15 @@ def test_browser_delete_selected_trashed_projects(settings, tmp_path):
             expect(select_all).to_have_js_property("indeterminate", True)
             page.get_by_role("button", name="Delete selected (2)").click()
             confirm = page.get_by_role("button", name="Confirm permanent deletion")
-            expect(confirm).to_be_disabled()
-            page.get_by_label("Type DELETE to confirm").fill("delete")
-            expect(confirm).to_be_disabled()
-            page.get_by_role("button", name="Cancel", exact=True).click()
+            cancel = page.get_by_role("button", name="Cancel", exact=True)
+            expect(cancel).to_be_focused()
+            expect(confirm).to_be_enabled()
+            cancel.press("Enter")
             assert client.get(paths["One"]).status_code == 410
 
             page.get_by_role("button", name="Delete selected (2)").click()
             expect(page.get_by_role("heading", name="Permanently delete 2 selected projects?")).to_be_visible()
             assert client.post(f"{paths['Two']}/restore", headers=auth).status_code == 200
-            page.get_by_label("Type DELETE to confirm").fill("DELETE")
             confirm.click()
             expect(page.get_by_text("1 project permanently deleted.", exact=True)).to_be_visible()
             expect(page.get_by_role("alert").get_by_text("Two", exact=True)).to_be_visible()
@@ -154,9 +153,9 @@ def test_browser_delete_selected_trashed_projects(settings, tmp_path):
             assert client.get(paths["Two"]).status_code == 200
             assert client.get(paths["Three"]).status_code == 410
 
-            select_all.check()
-            page.get_by_role("button", name="Delete selected (1)").click()
-            page.get_by_label("Type DELETE to confirm").fill("DELETE")
+            page.get_by_role("button", name="Delete permanently", exact=True).click()
+            expect(page.get_by_role("heading", name="Permanently delete Three?")).to_be_visible()
+            expect(cancel).to_be_focused()
             confirm.click()
             expect(page.get_by_text("Trash is empty.")).to_be_visible()
             assert client.get(paths["Three"]).status_code == 404
