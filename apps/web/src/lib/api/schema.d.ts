@@ -1206,6 +1206,7 @@ export interface components {
             status: "available" | "no_markers" | "unavailable";
             /** Moments */
             moments: components["schemas"]["Moment"][];
+            video?: components["schemas"]["VideoMetadata"] | null;
         };
         /** ImportReceipt */
         ImportReceipt: {
@@ -1663,6 +1664,15 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VideoMetadata */
+        VideoMetadata: {
+            /** Title */
+            title: string;
+            /** Channel */
+            channel?: string | null;
+            /** Duration Ms */
+            duration_ms?: number | null;
         };
         /** WordEdit */
         WordEdit: {

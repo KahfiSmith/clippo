@@ -109,7 +109,7 @@
 
 <svelte:head><title>Clipper · Clippo</title></svelte:head>
 
-<div class="clipper">
+<div class={['clipper', { 'youtube-view': mode === 'youtube' }]}>
   <div class="page-heading"><h1>Clipper</h1></div>
   <section class="panel stack source-panel" aria-label="Video source">
     <div class="section-header">
@@ -210,6 +210,8 @@
   .clipper { width: min(100%, 59rem); margin-inline: auto; }
   .source-panel { border-bottom: 0; border-radius: .85rem .85rem 0 0; }
   .clipper :global(.generator.single-column) { border-radius: 0 0 .85rem .85rem; }
+  .youtube-view .source-panel { background: #171424; border-color: #40354e; }
+  .youtube-view :global(.reference-review .moment-pane) { border-radius: 0 0 .85rem .85rem; }
   .source-switch { display: flex; flex-wrap: wrap; gap: .3rem; padding: .18rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--field); }
   .source-switch button { border-color: transparent; background: transparent; color: var(--muted); }
   .source-switch button[aria-pressed='true'] { background: #362948; color: var(--accent); }
