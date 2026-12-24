@@ -578,7 +578,7 @@
   .reference-review .scan-fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .65rem; }
   .scan-fields .field { grid-column: span 2; }
   .scan-fields .field:nth-child(-n + 2) { grid-column: span 3; }
-  .scan-fields input, .scan-fields select { width: 100%; }
+  .moment-actions.scan-fields input, .moment-actions.scan-fields select { width: 100%; }
   .scan-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
   .scan-fields .scan-actions { grid-column: 1 / -1; }
   .segment-panel .section-header { margin-bottom: .6rem; }
