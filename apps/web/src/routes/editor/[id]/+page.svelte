@@ -11,6 +11,10 @@
   type Document = Editor['document'];
   type Layer = Document['layers'][number];
   type Library = components['schemas']['LibraryView'];
+  type Geometry = Pick<Layer, 'x' | 'y' | 'w' | 'h'>;
+  type LayerDrag = { id: string; mode: 'move' | 'resize'; pointer: number; originX: number;
+    originY: number; bounds: DOMRect; original: Geometry; value: Geometry };
+  type TrimDrag = { key: 'start_ms' | 'end_ms'; pointer: number; value: number };
   type Draft = { name: string; start_ms: number; end_ms: number; document: Document };
   let item = $state<Editor>();
   let draft = $state<Draft>();
@@ -27,6 +31,10 @@
   let playing = $state(false);
   let video: HTMLVideoElement | undefined = $state();
   let screen: HTMLDivElement | undefined = $state();
+  let trimTrack: HTMLDivElement | undefined = $state();
+  let layerDrag = $state<LayerDrag>();
+  let trimDrag = $state<TrimDrag>();
+  const stills = [0, 1, 2, 3, 4, 5, 6, 7];
   let timer: ReturnType<typeof setTimeout>;
   let pending: Promise<boolean> | undefined;
   let destroyed = false;
@@ -34,6 +42,11 @@
   const coordinates = ['x','y','w','h'] as const;
   const primary = $derived(draft?.document.layers.find((layer) => layer.kind === 'video')?.id);
   const active = $derived(draft?.document.layers.find((layer) => layer.id === selected));
+  const activeBox = $derived(active ? geometry(active) : undefined);
+  const trimStart = $derived((trimDrag?.key === 'start_ms' ? trimDrag.value : draft?.start_ms ?? 0)
+    / (item?.source_duration_ms || 1) * 100);
+  const trimEnd = $derived((trimDrag?.key === 'end_ms' ? trimDrag.value : draft?.end_ms ?? 0)
+    / (item?.source_duration_ms || 1) * 100);
   const clipTime = $derived(Math.max(0, position - (draft?.start_ms ?? 0)));
   const frame = $derived(Math.floor(clipTime * 30 / 1000));
   const dirty = $derived(!!draft && JSON.stringify(draft) !== signature);
@@ -237,19 +250,76 @@
       removeLayer();
     }
   }
-  function setTime(key: 'start_ms' | 'end_ms', event: Event) {
-    const seconds = (event.currentTarget as HTMLInputElement).valueAsNumber;
-    if (!Number.isFinite(seconds)) return;
+  const limit = (value: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, value));
+
+  function setTrim(key: 'start_ms' | 'end_ms', value: number) {
+    if (!draft || !item) return;
     change((next) => {
-      next[key] = Math.round(seconds * 1000);
+      next[key] = key === 'start_ms'
+        ? limit(Math.round(value), 0, next.end_ms - 100)
+        : limit(Math.round(value), next.start_ms + 100, item!.source_duration_ms);
       const duration = next.end_ms - next.start_ms;
-      if (duration < 100) return;
       for (const layer of next.document.layers) {
         if (layer.kind === 'video') continue;
         layer.start_ms = Math.min(layer.start_ms, duration - 1);
         if (layer.end_ms != null) layer.end_ms = Math.min(layer.end_ms, duration);
       }
     });
+  }
+  function setTime(key: 'start_ms' | 'end_ms', event: Event) {
+    const seconds = (event.currentTarget as HTMLInputElement).valueAsNumber;
+    if (Number.isFinite(seconds)) setTrim(key, seconds * 1000);
+  }
+  function startTrimDrag(event: PointerEvent, key: TrimDrag['key']) {
+    if (!draft || !event.isPrimary || event.button !== 0) return;
+    pause();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    trimDrag = { key, pointer: event.pointerId, value: draft[key] };
+  }
+  function moveTrimDrag(event: PointerEvent) {
+    const drag = trimDrag;
+    if (!drag || drag.pointer !== event.pointerId || !draft || !item || !trimTrack) return;
+    const bounds = trimTrack.getBoundingClientRect();
+    const target = Math.round((event.clientX - bounds.left) / bounds.width * item.source_duration_ms);
+    drag.value = drag.key === 'start_ms'
+      ? limit(target, 0, draft.end_ms - 100)
+      : limit(target, draft.start_ms + 100, item.source_duration_ms);
+    seek(drag.value);
+  }
+  function endTrimDrag(event: PointerEvent, apply: boolean) {
+    const drag = trimDrag;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    trimDrag = undefined;
+    if (apply) setTrim(drag.key, drag.value);
+  }
+  function geometry(layer: Layer): Geometry {
+    return layerDrag?.id === layer.id ? layerDrag.value : { x: layer.x, y: layer.y, w: layer.w, h: layer.h };
+  }
+  function startLayerDrag(event: PointerEvent, mode: LayerDrag['mode']) {
+    if (!active || !screen || !event.isPrimary || event.button !== 0) return;
+    pause();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    const original = geometry(active);
+    layerDrag = {
+      id: active.id, mode, pointer: event.pointerId, originX: event.clientX, originY: event.clientY,
+      bounds: screen.getBoundingClientRect(), original, value: original
+    };
+  }
+  function moveLayerDrag(event: PointerEvent) {
+    const drag = layerDrag;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const {x, y, w, h} = drag.original;
+    const dx = (event.clientX - drag.originX) / drag.bounds.width;
+    const dy = (event.clientY - drag.originY) / drag.bounds.height;
+    drag.value = drag.mode === 'move'
+      ? {x: limit(x + dx, 0, 1 - w), y: limit(y + dy, 0, 1 - h), w, h}
+      : {x, y, w: limit(w + dx, .02, 1 - x), h: limit(h + dy, .02, 1 - y)};
+  }
+  function endLayerDrag(event: PointerEvent, apply: boolean) {
+    const drag = layerDrag;
+    if (!drag || drag.pointer !== event.pointerId) return;
+    layerDrag = undefined;
+    if (apply && selected === drag.id) patchLayer(drag.value);
   }
 </script>
 
@@ -277,8 +347,8 @@
         <div class="canvas" bind:this={screen} style:aspect-ratio={draft.document.aspect.replace(':', '/')} style:--ratio={draft.document.aspect.split(':').map(Number).reduce((a,b) => a / b)} style:background={draft.document.background}>
           {#each draft.document.layers as layer (layer.id)}
             {#if layer.kind === 'video' || (clipTime >= (layer.start_ms ?? 0) && clipTime < (layer.end_ms ?? draft.end_ms - draft.start_ms))}
-              <div class="layer" style:left={`${(layer.x ?? 0) * 100}%`} style:top={`${(layer.y ?? 0) * 100}%`}
-                style:width={`${(layer.w ?? 1) * 100}%`} style:height={`${(layer.h ?? 1) * 100}%`}>
+              <div class="layer" style:left={`${geometry(layer).x * 100}%`} style:top={`${geometry(layer).y * 100}%`}
+                style:width={`${geometry(layer).w * 100}%`} style:height={`${geometry(layer).h * 100}%`}>
                 {#if layer.kind === 'video'}
                   {#if primary === layer.id}
                     <!-- svelte-ignore a11y_media_has_caption -->
@@ -303,6 +373,17 @@
           {#if item.persisted && item.document.captions && draft.document.captions}
             <img class="caption-frame" alt="" src="/api/v1/clips/{item.id}/caption-frame?revision={item.revision}&frame={frame}" />
           {/if}
+          {#if activeBox}
+            <div class="layer-outline" style:left={`${activeBox.x * 100}%`} style:top={`${activeBox.y * 100}%`}
+              style:width={`${activeBox.w * 100}%`} style:height={`${activeBox.h * 100}%`}>
+              <button type="button" class="layer-handle move-layer" aria-label="Drag selected layer"
+                onpointerdown={(event) => startLayerDrag(event, 'move')} onpointermove={moveLayerDrag}
+                onpointerup={(event) => endLayerDrag(event, true)} onlostpointercapture={(event) => endLayerDrag(event, false)}>✥</button>
+              <button type="button" class="layer-handle resize-layer" aria-label="Resize selected layer"
+                onpointerdown={(event) => startLayerDrag(event, 'resize')} onpointermove={moveLayerDrag}
+                onpointerup={(event) => endLayerDrag(event, true)} onlostpointercapture={(event) => endLayerDrag(event, false)}>↘</button>
+            </div>
+          {/if}
         </div>
       </div>
       <div class="timeline stack">
@@ -310,7 +391,22 @@
           <button class="button compact" onclick={togglePlayback}>{playing ? 'Pause' : 'Play clip'}</button>
           <span class="mono muted">{timecode(clipTime)} / {timecode(Math.max(0, draft.end_ms - draft.start_ms))}</span>
         </div>
-        <label>Playhead <input type="range" min={draft.start_ms} max={draft.end_ms} value={position}
+        <div class="trim-track" bind:this={trimTrack}>
+          <div class="storyboard" style:--sprite={`url(/api/v1/sources/${item.source_id}/storyboard)`}>
+            {#each stills as index (index)}
+              <button type="button" class="still" style:background-position={`${index / 7 * 100}% center`}
+                aria-label={`Seek to ${timecode(Math.floor(item.source_duration_ms * (index * 2 + 1) / 16))}`}
+                onclick={() => seek(Math.floor(item!.source_duration_ms * (index * 2 + 1) / 16))}></button>
+            {/each}
+          </div>
+          <span class="picked" style:left={`${trimStart}%`} style:width={`${trimEnd - trimStart}%`}></span>
+          {#each [{key:'start_ms', label:'Drag trim start', point:trimStart}, {key:'end_ms', label:'Drag trim end', point:trimEnd}] as handle (handle.key)}
+            <button type="button" class="trim-handle" aria-label={handle.label} style:left={`${handle.point}%`}
+              onpointerdown={(event) => startTrimDrag(event, handle.key as TrimDrag['key'])} onpointermove={moveTrimDrag}
+              onpointerup={(event) => endTrimDrag(event, true)} onlostpointercapture={(event) => endTrimDrag(event, false)}></button>
+          {/each}
+        </div>
+        <label>Playhead <input type="range" min="0" max={item.source_duration_ms} value={position}
           oninput={(event) => seek(Number(event.currentTarget.value))} /></label>
       </div>
     </section>
@@ -402,4 +498,14 @@
   .caption-frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .layer span { overflow-wrap: anywhere; text-align: center; }
   .timeline label { flex-wrap: wrap; }
+  .layer-outline { position: absolute; outline: 1px solid var(--accent); pointer-events: none; z-index: 1; }
+  .layer-handle, .trim-handle { pointer-events: auto; touch-action: none; background: var(--accent); color: #16151f; border-radius: .3rem; }
+  .layer-handle { position: absolute; width: 1.55rem; height: 1.55rem; }
+  .move-layer { top: .12rem; left: .12rem; cursor: move; }
+  .resize-layer { right: .12rem; bottom: .12rem; cursor: nwse-resize; }
+  .trim-track { position: relative; }
+  .storyboard { display: flex; overflow: hidden; border-radius: .4rem; background: #101116; }
+  .still { width: 12.5%; aspect-ratio: 16/9; background-image: var(--sprite); background-size: 800% 100%; }
+  .picked { position: absolute; top: 0; bottom: 0; border-block: 2px solid var(--accent); background: #a694ff33; pointer-events: none; }
+  .trim-handle { position: absolute; top: -2px; bottom: -2px; transform: translateX(-50%); width: .48rem; cursor: ew-resize; }
 </style>

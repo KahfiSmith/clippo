@@ -9,8 +9,8 @@ from uuid import UUID
 REPO = Path(__file__).resolve().parents[3]
 MAX_UPLOAD = 8 * 1024**3
 DISK_RESERVE = 512 * 1024**2
-MEDIA_DIRECTORIES = ("sources", "proxies", "exports", "temp", "images", "fonts")
-MEDIA_SUFFIXES = (".upload", ".mp4", ".png", ".ttf", ".otf")
+MEDIA_DIRECTORIES = ("sources", "proxies", "exports", "temp", "images", "fonts", "thumbnails")
+MEDIA_SUFFIXES = (".upload", ".mp4", ".png", ".ttf", ".otf", ".jpg")
 
 
 class StorageError(Exception):
