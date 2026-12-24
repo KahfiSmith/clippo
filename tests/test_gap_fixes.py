@@ -1,9 +1,12 @@
 """Project lifecycle, worker status, and a high-resolution media smoke test."""
 
+import os
 import shutil
 
 import httpx
+import pytest
 from PIL import Image
+from playwright.sync_api import expect, sync_playwright
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -104,3 +107,58 @@ def test_1080p_caption_render_and_monotonic_encoder_progress(tmp_path):
     assert (facts.width, facts.height) == (1080, 1920)
     validate_output(output, lambda: None, probe(source, lambda: None), 1700)
     assert progress and progress == sorted(set(progress)) and 0 < progress[-1] <= 99
+
+
+def test_browser_delete_selected_trashed_projects(settings, tmp_path):
+    chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome or not (settings.web_root / "200.html").is_file():
+        pytest.skip("Build the web app and install Chrome to run the packaged workflow.")
+
+    with packaged_app(tmp_path, get_port(), with_worker=False) as url, httpx.Client(base_url=url) as client:
+        auth = headers(client)
+        paths = {}
+        for name in ("One", "Two", "Three", "Active"):
+            created = client.post("/api/v1/projects", headers=auth, json={"name": name})
+            assert created.status_code == 201
+            path = f"/api/v1/projects/{created.json()['id']}"
+            paths[name] = path
+            if name != "Active":
+                assert client.post(f"{path}/trash", headers=auth).status_code == 200
+
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(executable_path=chrome)
+            page = browser.new_page()
+            page.goto(url)
+            page.get_by_role("button", name="Open Trash (3)").click()
+            select_all = page.get_by_role("checkbox", name="Select all")
+            select_all.check()
+            expect(page.get_by_role("button", name="Delete selected (3)")).to_be_enabled()
+            page.get_by_role("checkbox", name="Three", exact=True).uncheck()
+            expect(select_all).to_have_js_property("indeterminate", True)
+            page.get_by_role("button", name="Delete selected (2)").click()
+            confirm = page.get_by_role("button", name="Confirm permanent deletion")
+            expect(confirm).to_be_disabled()
+            page.get_by_label("Type DELETE to confirm").fill("delete")
+            expect(confirm).to_be_disabled()
+            page.get_by_role("button", name="Cancel", exact=True).click()
+            assert client.get(paths["One"]).status_code == 410
+
+            page.get_by_role("button", name="Delete selected (2)").click()
+            expect(page.get_by_role("heading", name="Permanently delete 2 selected projects?")).to_be_visible()
+            assert client.post(f"{paths['Two']}/restore", headers=auth).status_code == 200
+            page.get_by_label("Type DELETE to confirm").fill("DELETE")
+            confirm.click()
+            expect(page.get_by_text("1 project permanently deleted.", exact=True)).to_be_visible()
+            expect(page.get_by_role("alert").get_by_text("Two", exact=True)).to_be_visible()
+            assert client.get(paths["One"]).status_code == 404
+            assert client.get(paths["Two"]).status_code == 200
+            assert client.get(paths["Three"]).status_code == 410
+
+            select_all.check()
+            page.get_by_role("button", name="Delete selected (1)").click()
+            page.get_by_label("Type DELETE to confirm").fill("DELETE")
+            confirm.click()
+            expect(page.get_by_text("Trash is empty.")).to_be_visible()
+            assert client.get(paths["Three"]).status_code == 404
+            assert client.get(paths["Active"]).status_code == 200
+            browser.close()
