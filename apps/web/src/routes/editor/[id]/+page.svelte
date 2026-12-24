@@ -22,6 +22,7 @@
   let saving = $state(false);
   let exporting = $state(false);
   let exportMessage = $state('');
+  let templateName = $state('');
   let position = $state(0);
   let playing = $state(false);
   let video: HTMLVideoElement | undefined = $state();
@@ -159,6 +160,16 @@
       await goto(target);
     })();
   });
+  async function saveTemplate(event: SubmitEvent) {
+    event.preventDefault();
+    if (!item) return;
+    try {
+      while (dirty) { if (!await save()) return; }
+      await send('POST', '/templates/from-clip', {clip_id:item.id,name:templateName.trim()});
+      templateName = '';
+      exportMessage = 'Template saved.';
+    } catch (cause) { error = errorMessage(cause); }
+  }
   async function exportClip() {
     exporting = true;
     exportMessage = '';
@@ -334,6 +345,10 @@
           </div>
         {/if}
       {/if}
+      <form class="stack" onsubmit={saveTemplate}>
+        <label class="field"><span>Save as template</span><input bind:value={templateName} maxlength="120" placeholder="Template name" /></label>
+        <button class="button compact" disabled={!templateName.trim() || saving}>Save template</button>
+      </form>
       <CaptionControls sourceId={item.source_id} style={draft.document.captions}
         onChange={(value) => change((next) => { next.document.captions = value; })} />
       {#if item.persisted && item.document.captions}

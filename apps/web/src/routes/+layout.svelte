@@ -14,9 +14,11 @@
       <span class="brand-mark" aria-hidden="true"><span></span></span>
       Clippo<span class="brand-period" aria-hidden="true">.</span>
     </a>
-    <nav aria-label="Main"><a href="/">Projects</a></nav>
+    <nav aria-label="Main"><a href="/">Projects</a><a href="/templates">Templates</a></nav>
   </div>
 </header>
 <main class="app-main">
   {@render children()}
 </main>
+
+<style>nav { display: flex; gap: 1rem; }</style>

@@ -206,3 +206,21 @@ class LibraryAsset(Base):
     suffix: Mapped[str]
     sha256: Mapped[str]
     bytes: Mapped[int]
+
+
+class Template(Base):
+    __tablename__ = "templates"
+
+    id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
+    name: Mapped[str]
+    version: Mapped[int] = mapped_column(default=1)
+    archived: Mapped[bool] = mapped_column(default=False)
+
+
+class TemplateVersion(Base):
+    __tablename__ = "template_versions"
+
+    template_id: Mapped[str] = mapped_column(ForeignKey("templates.id"), primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    layout: Mapped[dict] = mapped_column(JSON)

@@ -113,6 +113,7 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
             else:
                 item = db.scalars(select(Export).where(Export.job_id == claim.job_id)).one()
                 document = item.document
+                resolution = item.resolution
                 if document:
                     from .editor import Document, assets_for
                     model = Document.model_validate(document)
@@ -155,7 +156,7 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                     painter = Painter(caption_words, style, width, height, paths.get(style.font_id))
                     return atlas(painter, duration_ms, directory, heartbeat)
 
-            render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths, track)
+            render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths, track, resolution)
         else:
             transcode(source_path, stage, heartbeat, duration_ms, start_ms=start_ms, proxy=importing)
         update_lease(engine, claim, stage="verifying")

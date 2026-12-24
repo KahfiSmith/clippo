@@ -426,27 +426,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             clip.revision += 1
             return c.ClipView.model_validate(clip)
 
+    def queue_export(db: Session, values: c.ExportInput) -> c.ExportView:
+        clip = required(db, Clip, values.clip_id)
+        check_revision(clip, values.expected_revision)
+        existing = db.scalar(select(Export).join(Job).where(
+            Export.clip_id == clip.id, Export.revision == clip.revision,
+            Export.resolution == values.resolution, Job.state.not_in(("failed", "cancelled")),
+        ))
+        if existing:
+            return export_view(db, existing)
+        job = Job(source_id=clip.source_id, kind="render")
+        db.add(job)
+        db.flush()
+        item = Export(
+            clip_id=clip.id, job_id=job.id, name=clip.name, revision=clip.revision,
+            start_ms=clip.start_ms, end_ms=clip.end_ms, document=snapshot(db, clip),
+            resolution=values.resolution,
+        )
+        db.add(item)
+        db.flush()
+        return export_view(db, item)
+
     @api.post("/exports", response_model=c.ExportView, status_code=202)
     def enqueue_export(values: c.ExportInput):
         with Session(engine) as db, db.begin():
             db.execute(text("BEGIN IMMEDIATE"))
-            clip = required(db, Clip, values.clip_id)
-            check_revision(clip, values.expected_revision)
-            existing = db.scalar(select(Export).join(Job).where(
-                Export.clip_id == clip.id, Export.revision == clip.revision, Job.state != "failed",
-            ))
-            if existing:
-                return export_view(db, existing)
-            job = Job(source_id=clip.source_id, kind="render")
-            db.add(job)
-            db.flush()
-            item = Export(
-                clip_id=clip.id, job_id=job.id, name=clip.name, revision=clip.revision,
-                start_ms=clip.start_ms, end_ms=clip.end_ms, document=snapshot(db, clip),
-            )
-            db.add(item)
-            db.flush()
-            return export_view(db, item)
+            return queue_export(db, values)
+
+    @api.post("/exports/batch", response_model=list[c.ExportView], status_code=202)
+    def enqueue_batch(values: c.BatchExportInput):
+        with Session(engine) as db, db.begin():
+            db.execute(text("BEGIN IMMEDIATE"))
+            return [queue_export(db, value) for value in values.clips]
 
     @api.get("/exports/{export_id}", response_model=c.ExportView)
     def read_export(export_id: str):
@@ -487,6 +498,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from .captions import register as register_captions
 
     register_captions(api, engine, settings)
+    from .templates import register as register_templates
+
+    register_templates(api, engine)
     app.include_router(api)
 
     @app.get("/{path:path}", include_in_schema=False)
@@ -497,7 +511,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(404, "not_found", "This item could not be found.")
         if file.is_file():
             return FileResponse(file)
-        if path and not re.fullmatch(r"(?:projects/(?:new|[a-f0-9-]{36})|editor/[a-f0-9-]{36})/?", path):
+        if path and not re.fullmatch(r"(?:templates|projects/(?:new|[a-f0-9-]{36})|editor/[a-f0-9-]{36})/?", path):
             raise ApiError(404, "not_found", "This page could not be found.")
         shell = root / "200.html"
         if shell.is_file():

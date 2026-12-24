@@ -63,6 +63,11 @@ class SourceView(BaseModel):
 class ExportInput(BaseModel):
     clip_id: str
     expected_revision: int = Field(ge=1, strict=True)
+    resolution: Literal[720, 1080] = 720
+
+
+class BatchExportInput(BaseModel):
+    clips: list[ExportInput] = Field(min_length=1, max_length=50)
 
 
 class ExportView(BaseModel):

@@ -33,9 +33,9 @@ def graphics_file(file, layer, w, h, images):
     result.save(file, compress_level=1)
 
 
-def render(source, output, heartbeat, start_ms, duration_ms, data, images, caption_track=None):
+def render(source, output, heartbeat, start_ms, duration_ms, data, images, caption_track=None, resolution=720):
     document = Document.model_validate(data)
-    width, height = ASPECTS[document.aspect]
+    width, height = (round(side * resolution / 720 / 2) * 2 for side in ASPECTS[document.aspect])
     with TemporaryDirectory(prefix="composition-", dir=output.parent) as temporary:
         args = [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-n",

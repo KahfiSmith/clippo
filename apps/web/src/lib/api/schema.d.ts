@@ -194,6 +194,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exports/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enqueue Batch */
+        post: operations["enqueue_batch_api_v1_exports_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exports/{export_id}": {
         parameters: {
             query?: never;
@@ -401,6 +418,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Templates */
+        get: operations["list_templates_api_v1_templates_get"];
+        put?: never;
+        /** Create Template */
+        post: operations["create_template_api_v1_templates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Template */
+        get: operations["read_template_api_v1_templates__id__get"];
+        /** Update Template */
+        put: operations["update_template_api_v1_templates__id__put"];
+        post?: never;
+        /** Archive Template */
+        delete: operations["archive_template_api_v1_templates__id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/templates/from-clip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save From Clip */
+        post: operations["save_from_clip_api_v1_templates_from_clip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/templates/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Template */
+        post: operations["apply_template_api_v1_templates__id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -461,6 +549,36 @@ export interface components {
             /** Sampled */
             sampled: boolean;
             job: components["schemas"]["JobView"];
+        };
+        /** Applied */
+        Applied: {
+            /** Clip Id */
+            clip_id: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Aspect
+             * @enum {string}
+             */
+            aspect: "9:16" | "16:9" | "1:1" | "4:5";
+            /** Caption Effect */
+            caption_effect: string | null;
+            /** Layers */
+            layers: number;
+        };
+        /** ApplyInput */
+        ApplyInput: {
+            /** Clips */
+            clips: components["schemas"]["ClipTarget"][];
+            /** Variables */
+            variables?: {
+                [key: string]: string;
+            };
+        };
+        /** BatchExportInput */
+        BatchExportInput: {
+            /** Clips */
+            clips: components["schemas"]["ExportInput"][];
         };
         /** CandidateView */
         CandidateView: {
@@ -540,6 +658,13 @@ export interface components {
             overrides?: {
                 [key: string]: components["schemas"]["WordEdit"];
             };
+        };
+        /** ClipTarget */
+        ClipTarget: {
+            /** Clip Id */
+            clip_id: string;
+            /** Expected Revision */
+            expected_revision: number;
         };
         /** ClipView */
         ClipView: {
@@ -630,6 +755,12 @@ export interface components {
             clip_id: string;
             /** Expected Revision */
             expected_revision: number;
+            /**
+             * Resolution
+             * @default 720
+             * @enum {integer}
+             */
+            resolution: 720 | 1080;
         };
         /** ExportView */
         ExportView: {
@@ -746,6 +877,37 @@ export interface components {
             /** End Ms */
             end_ms?: number | null;
         };
+        /** Layout */
+        Layout: {
+            /**
+             * Schema Version
+             * @default 1
+             */
+            schema_version: number;
+            /**
+             * Aspect
+             * @enum {string}
+             */
+            aspect: "9:16" | "16:9" | "1:1" | "4:5";
+            /**
+             * Background
+             * @default #000000
+             */
+            background: string;
+            /** Layers */
+            layers: components["schemas"]["Layer"][];
+            /** Windows */
+            windows?: {
+                [key: string]: [
+                    number,
+                    number
+                ];
+            };
+            /** Caption Style */
+            caption_style?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** LibraryView */
         LibraryView: {
             /** Id */
@@ -827,6 +989,13 @@ export interface components {
              */
             action: "accept" | "reject" | "reset";
         };
+        /** SaveFromClip */
+        SaveFromClip: {
+            /** Name */
+            name: string;
+            /** Clip Id */
+            clip_id: string;
+        };
         /** SessionView */
         SessionView: {
             /** Nonce */
@@ -842,6 +1011,27 @@ export interface components {
             /** Proxy Id */
             proxy_id: string | null;
             job: components["schemas"]["JobView"];
+        };
+        /** TemplateInput */
+        TemplateInput: {
+            /** Name */
+            name: string;
+            layout: components["schemas"]["Layout"];
+        };
+        /** TemplateView */
+        TemplateView: {
+            /** Name */
+            name: string;
+            layout: components["schemas"]["Layout"];
+            /** Id */
+            id: string;
+            /** Version */
+            version: number;
+            /**
+             * Builtin
+             * @default false
+             */
+            builtin: boolean;
         };
         /** TranscriptPage */
         TranscriptPage: {
@@ -934,6 +1124,14 @@ export interface components {
             start_ms: number;
             /** End Ms */
             end_ms: number;
+        };
+        /** UpdateTemplate */
+        UpdateTemplate: {
+            /** Name */
+            name: string;
+            layout: components["schemas"]["Layout"];
+            /** Expected Version */
+            expected_version: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -1433,6 +1631,39 @@ export interface operations {
             };
         };
     };
+    enqueue_batch_api_v1_exports_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchExportInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_export_api_v1_exports__export_id__get: {
         parameters: {
             query?: never;
@@ -1896,6 +2127,226 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_templates_api_v1_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateView"][];
+                };
+            };
+        };
+    };
+    create_template_api_v1_templates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_template_api_v1_templates__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_template_api_v1_templates__id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTemplate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_template_api_v1_templates__id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_from_clip_api_v1_templates_from_clip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveFromClip"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_template_api_v1_templates__id__apply_post: {
+        parameters: {
+            query?: {
+                preview?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Applied"][];
+                };
             };
             /** @description Validation Error */
             422: {

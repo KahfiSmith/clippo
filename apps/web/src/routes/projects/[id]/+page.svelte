@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { api, errorMessage, type Clip, type ProjectDetail, type Trim } from '$lib/api/client';
   import { jobLabel, timecode } from '$lib/format';
+  import BatchPanel from '$lib/BatchPanel.svelte';
   import CandidatePanel from '$lib/CandidatePanel.svelte';
   import TranscriptPanel from '$lib/TranscriptPanel.svelte';
 
@@ -268,6 +269,7 @@
         <TranscriptPanel sourceId={project.source.id} onSeek={seek} />
       {/key}
 
+      {#if project.clips.length}<BatchPanel clips={project.clips} onChanged={refresh} />{/if}
       {#if project.exports.length}
         <section class="panel exports-panel">
           <h2>Exports</h2>
