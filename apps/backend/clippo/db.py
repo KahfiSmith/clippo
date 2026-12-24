@@ -63,6 +63,15 @@ class YouTubeSource(Base):
         return f"https://www.youtube.com/watch?v={self.video_id}"
 
 
+class YouTubeGeneration(Base):
+    __tablename__ = "youtube_generations"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("youtube_sources.source_id"), index=True)
+    request: Mapped[dict] = mapped_column(JSON)
+    export_ids: Mapped[list[str]] = mapped_column(JSON)
+
+
 class Clip(Base):
     __tablename__ = "clips"
 

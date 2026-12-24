@@ -1,0 +1,82 @@
+"""Generate styled exports from selected moments of an attached local video."""
+
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import Query
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from .captions import CaptionStyle
+from .contracts import ExportInput, ExportView, TrimInput
+from .db import Clip, EditorRevision, Export, Source, YouTubeGeneration, YouTubeSource
+from .editor import Document, Layer, validate_document
+from .project_admin import live_project
+from .youtube_heatmap import HeatmapView, find_moments
+
+Layout = Literal["center", "split-left", "split-right"]
+
+
+class GenerateInput(BaseModel):
+    request_id: UUID
+    clips: list[TrimInput] = Field(min_length=1, max_length=10)
+    layout: Layout = "center"
+    captions: CaptionStyle | None = None
+
+
+def document_for(values: GenerateInput) -> Document:
+    layers = [Layer(id="video", kind="video")]
+    if values.layout != "center":
+        layers[0].h = .75
+        layers.append(Layer(
+            id="facecam", kind="video", y=.75, h=.25,
+            anchor_x=0 if values.layout == "split-left" else 1, anchor_y=1, zoom=1.7,
+        ))
+    return Document(layers=layers, captions=values.captions)
+
+
+def register(api, engine):
+    from .api import ApiError, check_trim, export_view, queue_export, required
+
+    @api.get("/sources/{source_id}/youtube/moments", response_model=HeatmapView)
+    def read_moments(source_id: str, seconds: Annotated[int, Query(ge=15, le=180)] = 45):
+        with Session(engine) as db:
+            reference = required(db, YouTubeSource, source_id)
+            live_project(db, required(db, Source, source_id).project_id)
+            video_id = reference.video_id
+        return find_moments(video_id, seconds * 1000)
+
+    @api.post("/sources/{source_id}/youtube/generate", response_model=list[ExportView], status_code=202)
+    def generate(source_id: str, values: GenerateInput):
+        request_id = str(values.request_id)
+        payload = values.model_dump(mode="json", exclude={"request_id"})
+        with Session(engine) as db, db.begin():
+            db.execute(text("BEGIN IMMEDIATE"))
+            required(db, YouTubeSource, source_id)
+            source = required(db, Source, source_id)
+            live_project(db, source.project_id)
+            previous = db.get(YouTubeGeneration, request_id)
+            if previous:
+                if previous.source_id != source_id or previous.request != payload:
+                    raise ApiError(409, "generation_conflict", "This request ID has already been used.")
+                return [export_view(db, required(db, Export, id)) for id in previous.export_ids]
+
+            document = document_for(values)
+            exports = []
+            for trim in values.clips:
+                check_trim(source, trim)
+                clip = Clip(source_id=source_id, **trim.model_dump())
+                try:
+                    validate_document(db, clip, document, clip.end_ms - clip.start_ms)
+                except ValueError as exc:
+                    raise ApiError(422, "invalid_document", str(exc)) from exc
+                db.add(clip)
+                db.flush()
+                db.add(EditorRevision(clip_id=clip.id, revision=clip.revision, document=document.model_dump()))
+                db.flush()
+                exports.append(queue_export(db, ExportInput(clip_id=clip.id, expected_revision=clip.revision)))
+            db.add(YouTubeGeneration(
+                id=request_id, source_id=source_id, request=payload, export_ids=[item.id for item in exports],
+            ))
+            return exports

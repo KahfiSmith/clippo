@@ -1,0 +1,94 @@
+"""Read public YouTube watch-page timing metadata without requesting media."""
+
+import json
+import re
+from http.client import HTTPException
+from typing import Literal
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from pydantic import BaseModel
+
+from .media import MAX_DURATION_MS
+
+MAX_PAGE_BYTES = 4 * 1024 * 1024
+MARKER_ARRAY = re.compile(r'"(?:markers|heatMarkers)"\s*:\s*(?=\[)')
+
+
+class Moment(BaseModel):
+    start_ms: int
+    end_ms: int
+    score: float
+
+
+class HeatmapView(BaseModel):
+    status: Literal["available", "no_markers", "unavailable"]
+    moments: list[Moment]
+
+
+class NoRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def public_page(video_id: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise ValueError("Invalid video ID")
+    query = urlencode({"v": video_id})
+    request = Request(f"https://www.youtube.com/watch?{query}", headers={
+        "Accept": "text/html", "User-Agent": "Mozilla/5.0",
+    })
+    with build_opener(NoRedirects()).open(request, timeout=6) as response:
+        if response.headers.get_content_type() != "text/html":
+            raise ValueError("Unexpected watch-page response")
+        return response.read(MAX_PAGE_BYTES).decode("utf-8", errors="replace")
+
+
+def heatmap_moments(page: str, duration_ms: int) -> list[Moment]:
+    markers = {}
+    decoder = json.JSONDecoder()
+    for match in MARKER_ARRAY.finditer(page):
+        try:
+            rows, _ = decoder.raw_decode(page, match.end())
+        except (ValueError, RecursionError):
+            continue
+        for row in rows[:10_000]:
+            if not isinstance(row, dict) or not isinstance(row.get("heatMarkerRenderer"), dict):
+                continue
+            marker = row["heatMarkerRenderer"]
+            try:
+                start = int(marker["startMillis"])
+                length = int(marker["durationMillis"])
+                score = float(marker["intensityScoreNormalized"])
+            except (KeyError, ValueError, TypeError, OverflowError):
+                continue
+            if 0 <= start < MAX_DURATION_MS and 0 < length <= MAX_DURATION_MS - start and 0 <= score <= 1:
+                markers[(start, length)] = max(score, markers.get((start, length), 0))
+
+    if not markers:
+        return []
+    timeline_end = max(start + length for start, length in markers)
+    # Sparse markers can end before the video. Avoid extrapolating beyond reported timing.
+    span = min(duration_ms, timeline_end)
+    result = []
+    for (start, length), score in sorted(markers.items(), key=lambda item: (-item[1], item[0])):
+        if score < .4:
+            break
+        first = max(0, min(start + length // 2 - span // 2, timeline_end - span))
+        last = first + span
+        if any(min(last, item.end_ms) - max(first, item.start_ms) > span // 2 for item in result):
+            continue
+        result.append(Moment(start_ms=first, end_ms=last, score=score))
+        if len(result) == 10:
+            break
+    return result
+
+
+def find_moments(video_id: str, duration_ms: int) -> HeatmapView:
+    try:
+        page = public_page(video_id)
+    except (URLError, HTTPException, OSError, ValueError):
+        return HeatmapView(status="unavailable", moments=[])
+    moments = heatmap_moments(page, duration_ms)
+    return HeatmapView(status="available" if moments else "no_markers", moments=moments)
