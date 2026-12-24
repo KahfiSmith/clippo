@@ -16,6 +16,7 @@ class ProjectSummary(ProjectInput):
 
     id: str
     created_at: str
+    trashed_at: str | None = None
 
 
 class TrimInput(BaseModel):

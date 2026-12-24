@@ -28,6 +28,7 @@ from .db import (
     TranscriptWord, new_id, open_engine,
 )
 from .editor import snapshot
+from .project_admin import live_project
 from .storage import MAX_UPLOAD, Settings, StorageError
 from .transcript_store import save_version
 from .transcripts import MAX_SEGMENTS, MAX_TRANSCRIPT_BYTES, TranscriptError, TranscriptFormat, parse_transcript
@@ -209,9 +210,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return c.SessionView(nonce=nonce)
 
     @api.get("/projects", response_model=list[c.ProjectSummary])
-    def projects():
+    def projects(trash: bool = False):
         with Session(engine) as db:
-            rows = db.scalars(select(Project).order_by(Project.created_at.desc()))
+            active = Project.trashed_at.is_not(None) if trash else Project.trashed_at.is_(None)
+            rows = db.scalars(select(Project).where(active).order_by(Project.created_at.desc()))
             return [c.ProjectSummary.model_validate(project) for project in rows]
 
     @api.post("/projects", response_model=c.ProjectSummary, status_code=201)
@@ -226,7 +228,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def project_detail(project_id: str):
         with Session(engine) as db:
             db.execute(text("BEGIN"))
-            project = required(db, Project, project_id)
+            project = live_project(db, project_id)
             source = current_source(db, project_id)
             clips, exports = [], []
             if source is not None:
@@ -245,7 +247,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
 
     def check_import_slot(db: Session, project_id: str) -> None:
-        required(db, Project, project_id)
+        live_project(db, project_id)
         previous = current_source(db, project_id)
         if previous is not None and source_job(db, previous.id).state != "failed":
             raise ApiError(409, "source_exists", "This project already has a source video.")
@@ -428,6 +430,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     def queue_export(db: Session, values: c.ExportInput) -> c.ExportView:
         clip = required(db, Clip, values.clip_id)
+        live_project(db, required(db, Source, clip.source_id).project_id)
         check_revision(clip, values.expected_revision)
         existing = db.scalar(select(Export).join(Job).where(
             Export.clip_id == clip.id, Export.revision == clip.revision,
@@ -511,6 +514,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from .storyboard import register as register_storyboard
 
     register_storyboard(api, engine, settings)
+    from .project_admin import register as register_project_admin
+
+    register_project_admin(api, engine, settings)
     app.include_router(api)
 
     @app.get("/{path:path}", include_in_schema=False)

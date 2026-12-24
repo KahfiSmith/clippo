@@ -25,6 +25,7 @@ class Base(DeclarativeBase):
 class Project(Base):
     __tablename__ = "projects"
 
+    trashed_at: Mapped[str | None]
     id: Mapped[str] = mapped_column(primary_key=True, default=new_id)
     name: Mapped[str]
     created_at: Mapped[str] = mapped_column(default=timestamp)
