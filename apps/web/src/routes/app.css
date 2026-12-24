@@ -89,6 +89,72 @@ small { display: block; color: var(--muted); font-size: .8rem; }
   width: 100%; min-height: 2.5rem; border: 1px solid var(--border); background: var(--field);
   color: #f2f1f6; border-radius: .46rem; padding: .48rem .65rem; font-size: .88rem;
 }
+.field select:not([multiple], [size]) {
+  appearance: none;
+  padding-inline-end: 2rem;
+  text-overflow: ellipsis;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: right 1rem center, right .7rem center;
+  background-size: .3rem .3rem;
+  background-repeat: no-repeat;
+}
+.field select:enabled { cursor: pointer; }
+.field select:disabled { color: var(--muted); }
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .field select:not([multiple], [size]),
+  .field select:not([multiple], [size])::picker(select) { appearance: base-select; }
+  .field select:not([multiple], [size]) {
+    background-image: none;
+    padding-inline-end: .7rem;
+    gap: .55rem;
+  }
+  .field select::picker-icon {
+    content: '';
+    width: .43rem;
+    height: .43rem;
+    align-self: center;
+    flex-shrink: 0;
+    margin: -.16rem .18rem 0 auto;
+    color: var(--muted);
+    border-right: 1.5px solid;
+    border-bottom: 1.5px solid;
+    rotate: 45deg;
+  }
+  .field select:open { border-color: var(--accent); }
+  .field select:open::picker-icon { color: var(--accent); rotate: 225deg; margin-top: .2rem; }
+  .field select::picker(select) {
+    margin-block: .3rem;
+    padding: .24rem;
+    border: 1px solid var(--border);
+    border-radius: .6rem;
+    background: var(--field);
+    color: inherit;
+    box-shadow: 0 .5rem 1.4rem #0006;
+  }
+  .field select option {
+    min-height: 2.2rem;
+    padding: .36rem .55rem;
+    gap: .5rem;
+    border-radius: .36rem;
+    overflow-wrap: anywhere;
+  }
+  .field select option:checked { background: #29243c; color: var(--accent); }
+  .field select option:is(:hover, :focus-visible):enabled { background: #333645; }
+  .field select option:disabled { color: var(--muted); opacity: .65; }
+  .field select option::checkmark { order: 1; margin-inline-start: auto; color: var(--accent); }
+}
+
+@media (forced-colors: active) {
+  .field select:not([multiple], [size]) {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: .65rem;
+  }
+}
+
 .field input::placeholder { color: #878c9e; }
 .field input[type='file'] { padding: .7rem; color: var(--muted); }
 .field input::file-selector-button {
