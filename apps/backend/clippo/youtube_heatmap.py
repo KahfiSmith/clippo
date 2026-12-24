@@ -45,7 +45,7 @@ def public_page(video_id: str) -> str:
         return response.read(MAX_PAGE_BYTES).decode("utf-8", errors="replace")
 
 
-def heatmap_moments(page: str, duration_ms: int) -> list[Moment]:
+def heatmap_moments(page: str, duration_ms: int, *, padding_ms: int = 0, limit: int = 10) -> list[Moment]:
     markers = {}
     decoder = json.JSONDecoder()
     for match in MARKER_ARRAY.finditer(page):
@@ -76,19 +76,22 @@ def heatmap_moments(page: str, duration_ms: int) -> list[Moment]:
         if score < .4:
             break
         first = max(0, min(start + length // 2 - span // 2, timeline_end - span))
-        last = first + span
-        if any(min(last, item.end_ms) - max(first, item.start_ms) > span // 2 for item in result):
+        last = min(timeline_end, first + span + padding_ms)
+        first = max(0, first - padding_ms)
+        if any(min(last, item.end_ms) - max(first, item.start_ms) > min(
+            last - first, item.end_ms - item.start_ms,
+        ) // 2 for item in result):
             continue
         result.append(Moment(start_ms=first, end_ms=last, score=score))
-        if len(result) == 10:
+        if len(result) == limit:
             break
     return result
 
 
-def find_moments(video_id: str, duration_ms: int) -> HeatmapView:
+def find_moments(video_id: str, duration_ms: int, *, padding_ms: int = 0, limit: int = 10) -> HeatmapView:
     try:
         page = public_page(video_id)
     except (URLError, HTTPException, OSError, ValueError):
         return HeatmapView(status="unavailable", moments=[])
-    moments = heatmap_moments(page, duration_ms)
+    moments = heatmap_moments(page, duration_ms, padding_ms=padding_ms, limit=limit)
     return HeatmapView(status="available" if moments else "no_markers", moments=moments)
