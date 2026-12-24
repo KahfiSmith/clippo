@@ -116,7 +116,7 @@
         if (first) Object.assign(first, { x: 0, y: 0, w: 1, h: .5 });
       }
       const layer: Layer = { id, kind, x: .1, y: .65, w: .8, h: .2, fit: 'contain',
-        zoom: 1, anchor_x: .5, anchor_y: .5, text: '', color: '#FFFFFF', size: 42, start_ms: 0 };
+        zoom: 1, anchor_x: .5, anchor_y: .5, text: '', color: '#FFFFFF', size: 42, start_ms: 0, background_opacity: 0 };
       if (kind === 'video') Object.assign(layer, { x: 0, y: .5, w: 1, h: .5, fit: 'cover' });
       if (kind === 'text') layer.text = 'Your text';
       if (asset) layer.asset_id = asset;
@@ -348,7 +348,8 @@
           {#each draft.document.layers as layer (layer.id)}
             {#if layer.kind === 'video' || (clipTime >= (layer.start_ms ?? 0) && clipTime < (layer.end_ms ?? draft.end_ms - draft.start_ms))}
               <div class="layer" style:left={`${geometry(layer).x * 100}%`} style:top={`${geometry(layer).y * 100}%`}
-                style:width={`${geometry(layer).w * 100}%`} style:height={`${geometry(layer).h * 100}%`}>
+                style:width={`${geometry(layer).w * 100}%`} style:height={`${geometry(layer).h * 100}%`}
+                style:background-color={layer.kind === 'text' ? `rgb(0 0 0 / ${layer.background_opacity ?? 0}%)` : undefined}>
                 {#if layer.kind === 'video'}
                   {#if primary === layer.id}
                     <!-- svelte-ignore a11y_media_has_caption -->
@@ -451,6 +452,10 @@
         {#if active.kind === 'text'}
           <label class="field"><span>Overlay text</span><input value={active.text} maxlength="400" onchange={(event) => patchLayer({text:event.currentTarget.value})} /></label>
           <label class="field"><span>Text color</span><input type="color" value={active.color} onchange={(event) => patchLayer({color:event.currentTarget.value})} /></label>
+          <label class="field"><span>Text background opacity ({active.background_opacity ?? 0}%)</span>
+            <input type="range" min="0" max="100" value={active.background_opacity ?? 0}
+              onchange={(event) => patchLayer({background_opacity:event.currentTarget.valueAsNumber})} />
+          </label>
         {:else}
           <label class="field"><span>Fit</span><select value={active.fit} onchange={(event) => patchLayer({fit:event.currentTarget.value as Layer['fit']})}>
             <option value="cover">Cover</option><option value="contain">Contain</option>

@@ -985,6 +985,11 @@ export interface components {
              */
             size: number;
             /**
+             * Background Opacity
+             * @default 0
+             */
+            background_opacity: number;
+            /**
              * Y
              * @default 0.78
              */
@@ -1160,6 +1165,7 @@ export interface components {
              */
             layout: "center" | "split-left" | "split-right";
             captions?: components["schemas"]["CaptionStyle"] | null;
+            title_overlay?: components["schemas"]["TitleOverlay"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1264,6 +1270,11 @@ export interface components {
              * @default 42
              */
             size: number;
+            /**
+             * Background Opacity
+             * @default 0
+             */
+            background_opacity: number;
             /** Asset Id */
             asset_id?: string | null;
             /**
@@ -1498,6 +1509,22 @@ export interface components {
              * @default false
              */
             builtin: boolean;
+        };
+        /** TitleOverlay */
+        TitleOverlay: {
+            /** Text */
+            text: string;
+            /**
+             * Position
+             * @default top
+             * @enum {string}
+             */
+            position: "top" | "center" | "bottom";
+            /**
+             * Background Opacity
+             * @default 0
+             */
+            background_opacity: number;
         };
         /** TranscriptPage */
         TranscriptPage: {
