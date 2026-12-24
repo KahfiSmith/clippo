@@ -243,6 +243,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         expect(page.get_by_role("button", name="Generate clips")).to_have_count(0)
         expect(page.get_by_role("heading", name="Clip settings")).to_have_count(0)
         expect(page.get_by_label("Video file")).to_have_count(0)
+        expect(page.get_by_role("link", name="Font & auto subtitles")).to_have_attribute("href", "/?source=local")
         assert client.get(route).json()["exports"] == []
 
         attached = attach_reference(client, route, fixture_video[0], auth)
@@ -306,7 +307,9 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         page.set_default_timeout(20_000)
         page.route("https://i.ytimg.com/**", lambda intercepted: intercepted.abort())
         page.goto(url)
-        page.get_by_role("button", name="Local MP4").click()
+        page.get_by_role("button", name="Font & auto subtitles").click()
+        expect(page.get_by_label("Video file")).to_be_focused()
+        expect(page.get_by_label("Stroke width (px)")).to_be_visible()
         expect(page.get_by_label("Project name")).to_have_count(0)
         page.get_by_label("Ratio", exact=True).select_option("1:1")
         page.get_by_label("Video file").set_input_files(fixture_video[0])
