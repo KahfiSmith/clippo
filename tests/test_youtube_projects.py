@@ -72,6 +72,7 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
         browser = playwright.chromium.launch(executable_path=chrome)
         page = browser.new_page()
         page.set_default_timeout(20_000)
+        page.route("https://i.ytimg.com/**", lambda intercepted: intercepted.abort())
         page.goto(url)
         page.route("**/youtube/moments?seconds=45", lambda intercepted: intercepted.fulfill(
             json={"status": "no_markers", "moments": []},
@@ -126,7 +127,7 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
             attached = attach_reference(client, project_route, source, auth)
             assert attached.status_code == 202, attached.text
             page.reload()
-            expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible()
+            expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible(timeout=20_000)
             assert client.get(project_route).json()["source"]["id"] == source_id
             page.get_by_text("Transcript tools", exact=True).click()
             expect(link).to_have_attribute("href", href)
@@ -209,6 +210,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         browser = playwright.chromium.launch(executable_path=chrome)
         page = browser.new_page(permissions=["clipboard-read", "clipboard-write"])
         page.set_default_timeout(20_000)
+        page.route("https://i.ytimg.com/**", lambda intercepted: intercepted.abort())
         moments_url = f"{url}/api/v1/sources/{source_id}/youtube/moments?seconds=45"
         page.route(moments_url, lambda intercepted: intercepted.fulfill(
             json={
@@ -243,7 +245,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         attached = attach_reference(client, route, fixture_video[0], auth)
         assert attached.status_code == 202, attached.text
         page.reload()
-        expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible()
+        expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible(timeout=20_000)
         expect(page.get_by_label("Video file")).to_have_count(0)
         page.get_by_label("Layout", exact=True).select_option("split-right")
 
@@ -299,6 +301,7 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         browser = playwright.chromium.launch(executable_path=chrome)
         page = browser.new_page()
         page.set_default_timeout(20_000)
+        page.route("https://i.ytimg.com/**", lambda intercepted: intercepted.abort())
         page.goto(url)
         page.get_by_role("button", name="Local MP4").click()
         expect(page.get_by_label("Project name")).to_have_count(0)
