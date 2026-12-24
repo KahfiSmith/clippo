@@ -154,6 +154,29 @@ def check_revision(clip: Clip, expected_revision: int) -> None:
         raise ApiError(409, "revision_conflict", "The clip changed. Reload it before editing or exporting.")
 
 
+def queue_export(db: Session, values: c.ExportInput) -> c.ExportView:
+    clip = required(db, Clip, values.clip_id)
+    live_project(db, required(db, Source, clip.source_id).project_id)
+    check_revision(clip, values.expected_revision)
+    existing = db.scalar(select(Export).join(Job).where(
+        Export.clip_id == clip.id, Export.revision == clip.revision,
+        Export.resolution == values.resolution, Job.state.not_in(("failed", "cancelled")),
+    ))
+    if existing:
+        return export_view(db, existing)
+    job = Job(source_id=clip.source_id, kind="render")
+    db.add(job)
+    db.flush()
+    item = Export(
+        clip_id=clip.id, job_id=job.id, name=clip.name, revision=clip.revision,
+        start_ms=clip.start_ms, end_ms=clip.end_ms, document=snapshot(db, clip),
+        resolution=values.resolution,
+    )
+    db.add(item)
+    db.flush()
+    return export_view(db, item)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     engine = open_engine(settings)
@@ -230,6 +253,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     from . import youtube_projects
     youtube_projects.register(api, engine)
+    from . import youtube_generator
+    youtube_generator.register(api, engine)
 
     @api.get("/projects/{project_id}", response_model=c.ProjectView)
     def project_detail(project_id: str):
@@ -469,28 +494,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             clip.name, clip.start_ms, clip.end_ms = values.name, values.start_ms, values.end_ms
             clip.revision += 1
             return c.ClipView.model_validate(clip)
-
-    def queue_export(db: Session, values: c.ExportInput) -> c.ExportView:
-        clip = required(db, Clip, values.clip_id)
-        live_project(db, required(db, Source, clip.source_id).project_id)
-        check_revision(clip, values.expected_revision)
-        existing = db.scalar(select(Export).join(Job).where(
-            Export.clip_id == clip.id, Export.revision == clip.revision,
-            Export.resolution == values.resolution, Job.state.not_in(("failed", "cancelled")),
-        ))
-        if existing:
-            return export_view(db, existing)
-        job = Job(source_id=clip.source_id, kind="render")
-        db.add(job)
-        db.flush()
-        item = Export(
-            clip_id=clip.id, job_id=job.id, name=clip.name, revision=clip.revision,
-            start_ms=clip.start_ms, end_ms=clip.end_ms, document=snapshot(db, clip),
-            resolution=values.resolution,
-        )
-        db.add(item)
-        db.flush()
-        return export_view(db, item)
 
     @api.post("/exports", response_model=c.ExportView, status_code=202)
     def enqueue_export(values: c.ExportInput):

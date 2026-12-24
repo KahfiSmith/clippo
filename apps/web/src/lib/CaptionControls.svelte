@@ -78,9 +78,7 @@
     busy = true;
     error = '';
     try {
-      const font = await request<Library>(`/library/fonts?filename=${encodeURIComponent(file.name)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file
-      });
+      const font = await api.uploadFont(file);
       fonts = [...fonts, font];
       patch({ font_id: font.id });
     } catch (cause) { error = errorMessage(cause); } finally { busy = false; input.value = ''; }

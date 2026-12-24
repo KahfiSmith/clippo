@@ -91,6 +91,10 @@ export const api = {
       clip_id: clip.id,
       expected_revision: clip.revision
     }),
+  uploadFont: (file: File) => request<Schema['LibraryView']>(
+    `/library/fonts?filename=${encodeURIComponent(file.name)}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file }
+  ),
   asset: (id: string, download = false) =>
     `${prefix}/assets/${id}/content${download ? '?download=true' : ''}`
 };
