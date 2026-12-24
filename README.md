@@ -20,11 +20,20 @@ Open <http://127.0.0.1:8765>. The launcher installs locked dependencies, applies
 4. Save a reusable template from the editor. Select multiple clips on the project page, preview and apply the template, then select **Export selected**.
 5. Open **Exports** to track jobs and download completed files.
 
+## Review a YouTube video
+
+1. In **New project**, select **YouTube link** and paste the video URL.
+2. Import a timed SRT, WebVTT, or Clippo JSON transcript you have permission to use. Use source-relative timestamps.
+3. Select **Find clips**, then **Open on YouTube** to review a suggestion from its starting timestamp.
+4. To edit or export, attach an authorized local MP4 with the same content and timing. After the preview is ready, accept any saved suggestion to open it in the editor.
+
+Timestamp review uses the uploaded transcript and needs no YouTube API key. Without an attached MP4, Clippo uses the end of the last cue as the source boundary. Playback takes place on YouTube.
+
 ## Optional providers
 
 For offline ASR, set `CLIPPO_ASR_MODEL` to a local Faster Whisper model directory with its tokenizer and config files. Restart the launcher to install the optional dependency. The transcript panel exposes transcription when the model is available. [Faster Whisper documentation](https://github.com/SYSTRAN/faster-whisper)
 
-Set `CLIPPO_YOUTUBE_API_KEY` only if you want to look up reference metadata. The local recording and transcript remain the inputs to clipping. The reference inspector reports replay as unavailable for the configured provider. [YouTube Data API videos resource](https://developers.google.com/youtube/data/reference/rest/v3/videos)
+Set `CLIPPO_YOUTUBE_API_KEY` if you use the optional reference metadata endpoint, `POST /api/v1/references/youtube`. [YouTube Data API videos resource](https://developers.google.com/youtube/data/reference/rest/v3/videos)
 
 ## Verification and recovery
 

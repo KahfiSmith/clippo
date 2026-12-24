@@ -6,11 +6,12 @@ Clippo serves the local API under `/api/v1`. The packaged app uses the API's ori
 | --- | --- | --- |
 | GET | `/session` | Issue a nonce for local mutations |
 | GET, POST | `/projects` | List and create projects |
+| POST | `/projects/youtube` | Create a transcript-first project from a YouTube video link |
 | GET, PATCH | `/projects/{id}` | Read or rename an active project |
 | POST | `/projects/{id}/trash`, `/projects/{id}/restore` | Hide or restore a project |
 | DELETE | `/projects/{id}` | Purge a trashed project's managed data after exact-name confirmation |
 | POST | `/projects/{id}/sources/upload?filename=...` | Stream one local video as `application/octet-stream` with `Content-Length` |
-| GET | `/sources/{id}` | Read source metadata and import job |
+| GET | `/sources/{id}` | Read source metadata, optional import job, and optional YouTube URL |
 | POST | `/sources/{id}/clips` | Create a manual clip |
 | GET, PUT | `/clips/{id}/editor` | Read the trim or save one with an expected revision |
 | POST | `/exports` | Queue the specified clip revision |
@@ -22,6 +23,14 @@ Import and export return `202` after committing their queue transaction. Repeati
 
 The UI polls active work once per second and shows reported stages. Video seek and download use Starlette's file responses. [Starlette response documentation](https://starlette.dev/responses/)
 
+## YouTube Projects
+
+Send `{"url":"https://youtu.be/abcdefghijk","name":"Interview"}` to `POST /projects/youtube`. The name is optional. Clippo validates the URL locally and returns the canonical watch URL under `source.youtube.watch_url` in project details. The source initially has a null `job` and `proxy_id`.
+
+A YouTube project supports timed transcript import and ranking as soon as it is created. Timestamp review opens the original watch page at the candidate start. When media is absent, Clippo bounds transcript imports to four hours and ranks within the selected transcript's cue coverage from source time zero.
+
+Use the standard source upload route with `matched_reference=true` to attach an authorized MP4 with matching timing. The upload retains the source ID and its existing transcript versions and analysis results. The worker checks that all imported cues fit within the file's duration before publishing the local preview. A failed attachment can be replaced using the same route. Candidate acceptance, local transcription, and editing require a playable local source.
+
 ## Transcript Import
 
 | Method | Route | Purpose |
@@ -31,7 +40,7 @@ The UI polls active work once per second and shows reported stages. Video seek a
 | GET | `/transcripts/{id}/segments` | Page cues in source order. |
 | GET | `/transcripts/{id}/segments/{ordinal}/words` | Page words and their `provided` or `estimated` timing labels. |
 
-The import returns `201` for a new version or `200` for a matching existing version. An unready source returns `409`. The parser reports malformed content or out-of-range times as `422`. All list responses use `items` and a nullable `next_offset`. Cue and word ordinals start at zero.
+The import returns `201` for a new version or `200` for a matching existing version. A local-file source whose preview is unready returns `409`. The parser reports malformed content or out-of-range times as `422`. All list responses use `items` and a nullable `next_offset`. Cue and word ordinals start at zero.
 
 See [the M2 spec](specs/m2-transcript-import/01-spec.md) for the Clippo JSON schema, timestamp policy, and size limits.
 
