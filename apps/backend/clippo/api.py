@@ -572,7 +572,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(404, "not_found", "This item could not be found.")
         if file.is_file():
             return FileResponse(file)
-        if path and not re.fullmatch(r"(?:templates|exports|settings|projects/(?:new|[a-f0-9-]{36})|editor/[a-f0-9-]{36})/?", path):
+        if path and not re.fullmatch(r"(?:templates|exports|settings|projects(?:/(?:new|[a-f0-9-]{36}))?|editor/[a-f0-9-]{36})/?", path):
             raise ApiError(404, "not_found", "This page could not be found.")
         shell = root / "200.html"
         if shell.is_file():
