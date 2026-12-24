@@ -249,8 +249,8 @@ def test_browser_import_select_seek_and_reopen(settings, fixture_video, tmp_path
                 expect(page.get_by_text("Mixed timing", exact=True)).to_be_visible()
 
                 page.reload()
-                expect(versions).to_have_value(page.get_by_role("option", name="v2 · literal.srt").get_attribute("value"))
-                expect(page.get_by_role("option", name="v1 · mixed.vtt")).to_be_attached()
+                expect(versions).to_have_value(versions.get_by_role("option", name="v2 · literal.srt").get_attribute("value"))
+                expect(versions.get_by_role("option", name="v1 · mixed.vtt")).to_be_attached()
                 browser.close()
     finally:
         engine.dispose()
