@@ -15,7 +15,58 @@ def rect(layer, width, height):
     return left, top, right - left, bottom - top
 
 
-def graphics_file(file, layer, w, h, images):
+def _wrap_title(text, font, limit):
+    lines = []
+    line = ""
+    for word in text.split():
+        combined = f"{line} {word}" if line else word
+        if line and font.getlength(combined) > limit:
+            lines.append(line)
+            line = word
+        else:
+            line = combined
+    if line:
+        lines.append(line)
+    return lines
+
+
+def _compact_title(layer, w, h, resolution):
+    result = Image.new("RGBA", (w, h))
+    if not layer.text.strip():
+        return result
+    draw = ImageDraw.Draw(result)
+    strip_width = int(w * .85)
+    size_limit = max(8, min(round(layer.size * resolution / 720), h))
+    for size in range(size_limit, 7, -1):
+        font = ImageFont.load_default(size)
+        pad_x, pad_y = max(1, round(size * .32)), max(1, round(size * .13))
+        spacing = max(1, round(size * .18))
+        limit = max(1, strip_width - 2 * pad_x)
+        lines = _wrap_title(layer.text, font, limit)
+        text = "\n".join(lines)
+        left, top, right, bottom = draw.multiline_textbbox((0, 0), text, font=font, spacing=spacing)
+        if len(lines) <= 2 and right - left <= limit and bottom - top + 2 * pad_y <= h:
+            break
+    else:
+        # Very small editor layers can fit only an abbreviated title.
+        text = " ".join(lines)
+        while text and font.getlength(text + "…") > limit:
+            text = text[:-1]
+        if not text:
+            return result
+        text = text.rstrip() + "…"
+        left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+
+    ink_w, ink_h = right - left, bottom - top
+    x, y = (w - ink_w) / 2, (h - ink_h) / 2
+    alpha = round(layer.background_opacity * 255 / 100)
+    if alpha:
+        draw.rectangle((x - pad_x, y - pad_y, x + ink_w + pad_x, y + ink_h + pad_y), fill=(0, 0, 0, alpha))
+    draw.multiline_text((x - left, y - top), text, fill=layer.color, font=font, spacing=spacing, align="center")
+    return result
+
+
+def graphics_file(file, layer, w, h, images, *, resolution=720):
     if layer.kind == "image":
         with Image.open(images[layer.asset_id]) as source:
             image = source.convert("RGBA")
@@ -25,6 +76,8 @@ def graphics_file(file, layer, w, h, images):
                 result = Image.new("RGBA", (w, h))
                 thumb = ImageOps.contain(image, (w, h))
                 result.paste(thumb, ((w - thumb.width) // 2, (h - thumb.height) // 2))
+    elif layer.background_style == "compact":
+        result = _compact_title(layer, w, h, resolution)
     else:
         alpha = round(layer.background_opacity * 255 / 100)
         result = Image.new("RGBA", (w, h), (0, 0, 0, alpha))
@@ -73,7 +126,7 @@ def render(
                 x, y = f"{left}+({w}-overlay_w)*{layer.anchor_x}", f"{top}+({h}-overlay_h)*{layer.anchor_y}"
             else:
                 file = Path(temporary) / f"layer-{index}.png"
-                graphics_file(file, layer, w, h, images)
+                graphics_file(file, layer, w, h, images, resolution=resolution)
                 args.extend(["-loop", "1", "-framerate", "30", "-i", str(file)])
                 foreground = f"{input_index}:v:0"
                 input_index += 1

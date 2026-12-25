@@ -150,6 +150,7 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
         "clips": [{"name": "YT clip", "start_ms": 1000, "end_ms": 4000}],
         "layout": "center",
         "aspect": "9:16",
+        "title_overlay": {"text": "A short title", "position": "center", "background_style": "compact", "size": 32},
         "captions": {
             "whisper_model": "tiny", "effect": "animotion", "font_id": "builtin-fredoka-bold",
             "fill": "#FFF9ED", "active": "#FF704D", "stroke": "#1E1B18", "stroke_width": 6,
@@ -165,6 +166,9 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
     export = project["exports"][0]
     assert export["job"]["state"] == "succeeded"
     assert export["asset_id"] is not None
+    with Session(engine) as db:
+        layer = db.query(Export).one().document["layers"][-1]
+        assert layer["background_style"] == "compact" and layer["size"] == 32
     downloaded = client.get(f"/api/v1/assets/{export['asset_id']}/content?download=true")
     assert downloaded.status_code == 200
     assert len(downloaded.content) > 1000

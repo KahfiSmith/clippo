@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .captions import CaptionStyle, Effect as CaptionEffect, HexColor
 from .contracts import ExportInput, ExportView, Name, TrimInput
 from .db import Clip, ClipGeneration, EditorRevision, Export, Job, Source, Transcript, YouTubeSource
-from .editor import Aspect, Document, Layer, validate_document
+from .editor import Aspect, Document, Layer, TextBackground, validate_document
 from .library_fonts import get_font
 from .media import MAX_DURATION_MS
 from .project_admin import live_project
@@ -30,6 +30,8 @@ class TitleOverlay(BaseModel):
     text: Name
     position: Literal["top", "center", "bottom"] = "top"
     background_opacity: int = Field(default=0, ge=0, le=100)
+    background_style: TextBackground | None = None
+    size: int | None = Field(default=None, ge=12, le=160)
 
 
 class GenerateInput(BaseModel):
@@ -80,7 +82,8 @@ def document_for(values: GenerateInput) -> Document:
     if title := values.title_overlay:
         layers.append(Layer(
             id="title", kind="text", text=title.text, y=TITLE_TOP[title.position], h=TITLE_HEIGHT,
-            size=48, background_opacity=title.background_opacity,
+            size=title.size or (36 if title.background_style == "compact" else 48),
+            background_opacity=title.background_opacity, background_style=title.background_style,
         ))
     return Document(aspect=values.aspect, layers=layers, captions=values.captions)
 

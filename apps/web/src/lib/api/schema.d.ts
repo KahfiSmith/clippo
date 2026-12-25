@@ -1378,6 +1378,8 @@ export interface components {
              * @default 0
              */
             background_opacity: number;
+            /** Background Style */
+            background_style?: ("full" | "compact") | null;
             /** Asset Id */
             asset_id?: string | null;
             /**
@@ -1633,6 +1635,10 @@ export interface components {
              * @default 0
              */
             background_opacity: number;
+            /** Background Style */
+            background_style?: ("full" | "compact") | null;
+            /** Size */
+            size?: number | null;
         };
         /** TranscribeInput */
         TranscribeInput: {

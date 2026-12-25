@@ -18,6 +18,7 @@ from .library_fonts import get_font, library_path
 
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 Aspect = Literal["9:16", "16:9", "1:1", "4:5"]
+TextBackground = Literal["full", "compact"]
 ASPECTS = {"9:16": (720, 1280), "16:9": (1280, 720), "1:1": (720, 720), "4:5": (720, 900)}
 ASSET_LIMIT = 8 * 1024 * 1024
 
@@ -39,6 +40,7 @@ class Layer(BaseModel):
     color: Color = "#FFFFFF"
     size: int = Field(default=42, ge=12, le=160)
     background_opacity: int = Field(default=0, ge=0, le=100)
+    background_style: TextBackground | None = None
     asset_id: str | None = None
     start_ms: int = Field(default=0, ge=0)
     end_ms: int | None = Field(default=None, gt=0)
