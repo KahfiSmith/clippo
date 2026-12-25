@@ -138,6 +138,8 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                 start_ms = 0
             else:
                 item = db.scalars(select(Export).where(Export.job_id == claim.job_id)).one()
+                job_row = db.get(Job, claim.job_id)
+                job_config = dict(job_row.config) if job_row and job_row.config else {}
                 document = item.document
                 resolution = item.resolution
                 if document:
@@ -184,7 +186,15 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                     painter = Painter(caption_words, style, width, height, paths.get(style.font_id))
                     return atlas(painter, duration_ms, directory, heartbeat)
 
-            render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths, track, resolution, report=report)
+            crop_x_expr = None
+            if not importing and job_config.get("layout") == "auto":
+                from .speaker_track import crop_x_expression, track_active_speaker
+
+                update_lease(engine, claim, stage="tracking")
+                segments = track_active_speaker(source_path, start_ms, duration_ms, settings.root, heartbeat)
+                crop_x_expr = crop_x_expression(segments)
+
+            render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths, track, resolution, report=report, crop_x_expr=crop_x_expr)
         else:
             transcode(source_path, stage, heartbeat, duration_ms, start_ms=start_ms, proxy=importing, report=report)
         update_lease(engine, claim, stage="verifying")

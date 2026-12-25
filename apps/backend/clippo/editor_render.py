@@ -36,7 +36,7 @@ def graphics_file(file, layer, w, h, images):
 
 def render(
     source, output, heartbeat, start_ms, duration_ms, data, images,
-    caption_track=None, resolution=720, *, frame_ms=None, report=None,
+    caption_track=None, resolution=720, *, frame_ms=None, report=None, crop_x_expr=None,
 ):
     document = Document.model_validate(data)
     width, height = (round(side * resolution / 720 / 2) * 2 for side in ASPECTS[document.aspect])
@@ -63,10 +63,11 @@ def render(
             if layer.kind == "video":
                 style = "increase" if layer.fit == "cover" else "decrease"
                 scaled_w, scaled_h = max(2, round(w * layer.zoom / 2) * 2), max(2, round(h * layer.zoom / 2) * 2)
+                x_crop = crop_x_expr if (video_index == 0 and crop_x_expr) else f"(iw-ow)*{layer.anchor_x}"
                 graph.append(
                     f"[video{video_index}]scale={scaled_w}:{scaled_h}:force_original_aspect_ratio={style}:"
                     f"force_divisible_by=2:reset_sar=1,crop=w='min(iw,{w})':h='min(ih,{h})':"
-                    f"x='(iw-ow)*{layer.anchor_x}':y='(ih-oh)*{layer.anchor_y}'[{foreground}]"
+                    f"x='{x_crop}':y='(ih-oh)*{layer.anchor_y}'[{foreground}]"
                 )
                 video_index += 1
                 x, y = f"{left}+({w}-overlay_w)*{layer.anchor_x}", f"{top}+({h}-overlay_h)*{layer.anchor_y}"
