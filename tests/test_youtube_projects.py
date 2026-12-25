@@ -264,14 +264,20 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.get_by_role("button", name="Import transcript").click()
         page.get_by_label("Subtitle", exact=True).select_option(label="dialogue.srt")
         page.get_by_text("Subtitle styling", exact=True).click()
-        page.get_by_label("Caption style").select_option("word-highlight")
+        fonts = client.get("/api/v1/library/fonts").json()
+        assert [font["name"] for font in fonts] == ["Fredoka Bold", "Nunito Black"]
+        page.get_by_label("Caption style").select_option("animotion")
+        expect(page.get_by_label("Font Subtitle")).to_have_value("builtin-fredoka-bold")
+        page.get_by_label("Font Subtitle").select_option(label="Nunito Black")
+        expect(page.get_by_role("img", name="Subtitle style preview")).to_be_visible()
+        page.wait_for_function("document.fonts.check('16px ClippoGeneratorFont') && [...document.fonts].some(f => f.family === 'ClippoGeneratorFont' && f.status === 'loaded')")
         page.get_by_label("Subtitle Location").select_option("top")
         page.get_by_label("Subtitle background opacity", exact=False).fill("40")
         page.get_by_text("Title overlay", exact=True).click()
         page.get_by_label("Title text").fill("Podcast highlight")
         page.get_by_role("button", name="Use center strip").click()
         expect(page.get_by_text("Podcast highlight", exact=True)).to_be_visible()
-        expect(page.get_by_text("Caption preview", exact=True)).to_be_visible()
+        expect(page.get_by_label("Layout preview").get_by_text("contohnya", exact=True)).to_be_visible()
         with page.expect_request(lambda req: req.method == "POST" and req.url.endswith(generator)) as sent:
             page.get_by_role("button", name="Generate clips").click()
         expect(page.get_by_role("link", name="Download MP4")).to_be_visible(timeout=30_000)
@@ -281,7 +287,9 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         clip = result["clips"][0]
         document = client.get(f"/api/v1/clips/{clip['id']}/document").json()["document"]
         assert document["aspect"] == "9:16" and document["layers"][1]["anchor_x"] == 1
-        assert document["captions"]["effect"] == "word-highlight"
+        assert document["captions"]["effect"] == "animotion"
+        assert document["captions"]["font_id"] == "builtin-nunito-black"
+        assert document["captions"]["active"] == "#FF704D"
         assert document["captions"]["y"] == .16
         assert document["captions"]["background_opacity"] == 40
         title = document["layers"][2]
