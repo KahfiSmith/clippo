@@ -98,6 +98,7 @@ class Job(Base):
     lease_token: Mapped[str | None]
     lease_until: Mapped[int | None]
     error: Mapped[str | None]
+    config: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[str] = mapped_column(default=timestamp)
 
 
