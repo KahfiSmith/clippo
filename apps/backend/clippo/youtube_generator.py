@@ -8,14 +8,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .captions import CaptionStyle
+from .captions import CaptionStyle, Effect as CaptionEffect, HexColor
 from .contracts import ExportInput, ExportView, Name, TrimInput
-from .db import Clip, ClipGeneration, EditorRevision, Export, Source, YouTubeSource
+from .db import Clip, ClipGeneration, EditorRevision, Export, Job, LibraryAsset, Source, Transcript, YouTubeSource
 from .editor import Aspect, Document, Layer, validate_document
+from .media import MAX_DURATION_MS
 from .project_admin import live_project
+from .providers import asr_available, resolve_model
+from .youtube_clip import MAX_SEGMENT_MS, yt_dlp_path
 from .youtube_heatmap import HeatmapView, find_moments
 
-Layout = Literal["center", "split-left", "split-right"]
+Layout = Literal["center", "split-left", "split-right", "auto"]
 TITLE_HEIGHT = .11
 TITLE_TOP = {"top": .08, "center": (1 - TITLE_HEIGHT) / 2, "bottom": .81}
 
@@ -35,9 +38,34 @@ class GenerateInput(BaseModel):
     title_overlay: TitleOverlay | None = None
 
 
+class YouTubeCaptionOptions(BaseModel):
+    transcript_id: str | None = None
+    whisper_model: str | None = Field(default=None, max_length=120)
+    font_id: str | None = None
+    effect: CaptionEffect = "static"
+    fill: HexColor = "#FFFFFF"
+    active: HexColor = "#F9DE68"
+    stroke: HexColor = "#101116"
+    stroke_width: int | None = Field(default=None, ge=0, le=12)
+    size: int = Field(default=56, ge=16, le=144)
+    background_opacity: int = Field(default=0, ge=0, le=100)
+    y: float = Field(default=.78, ge=.12, le=.88)
+    max_words: int = Field(default=5, ge=2, le=8)
+    offset_ms: int = Field(default=0, ge=-60_000, le=60_000)
+
+
+class YouTubeClipInput(BaseModel):
+    request_id: UUID
+    clips: list[TrimInput] = Field(min_length=1, max_length=10)
+    layout: Layout = "center"
+    aspect: Aspect = "9:16"
+    captions: YouTubeCaptionOptions | None = None
+    title_overlay: TitleOverlay | None = None
+
+
 def document_for(values: GenerateInput) -> Document:
     layers = [Layer(id="video", kind="video")]
-    if values.layout != "center":
+    if values.layout in ("split-left", "split-right"):
         layers[0].h = .75
         layers.append(Layer(
             id="facecam", kind="video", y=.75, h=.25,
@@ -74,6 +102,88 @@ def register(api, engine):
     def generate_youtube(source_id: str, values: GenerateInput):
         return queue_generation(source_id, values, youtube_only=True)
 
+    @api.post("/sources/{source_id}/youtube/clips", response_model=list[ExportView], status_code=202)
+    def generate_youtube_clips(source_id: str, values: YouTubeClipInput):
+        if not yt_dlp_path():
+            raise ApiError(409, "downloader_unavailable", "Install yt-dlp on PATH to download YouTube clip segments.")
+        caption_payload = None
+        if values.captions is not None:
+            if not values.captions.transcript_id:
+                if not asr_available():
+                    raise ApiError(409, "asr_unavailable", "Install faster-whisper (the ASR extra) before requesting automatic subtitles.")
+                try:
+                    model_name, _ = resolve_model(values.captions.whisper_model)
+                except ValueError as exc:
+                    raise ApiError(422, "invalid_model", str(exc)) from exc
+                caption_payload = {**values.captions.model_dump(), "whisper_model": model_name}
+            else:
+                caption_payload = values.captions.model_dump()
+
+        request_id = str(values.request_id)
+        payload = values.model_dump(mode="json", exclude={"request_id"})
+        with Session(engine) as db, db.begin():
+            db.execute(text("BEGIN IMMEDIATE"))
+            reference = required(db, YouTubeSource, source_id)
+            source = required(db, Source, source_id)
+            live_project(db, source.project_id)
+            previous = db.get(ClipGeneration, request_id)
+            if previous:
+                saved_input = YouTubeClipInput.model_validate({**previous.request, "request_id": request_id})
+                if previous.source_id != source_id or saved_input != values:
+                    raise ApiError(409, "generation_conflict", "This request ID has already been used.")
+                return [export_view(db, required(db, Export, id)) for id in previous.export_ids]
+
+            if caption_payload:
+                if font_id := caption_payload.get("font_id"):
+                    asset = db.get(LibraryAsset, font_id)
+                    if asset is None or asset.kind != "fonts":
+                        raise ApiError(422, "invalid_font", "Choose a font uploaded to Clippo's library.")
+                if transcript_id := caption_payload.get("transcript_id"):
+                    transcript = db.get(Transcript, transcript_id)
+                    if transcript is None or transcript.source_id != source_id:
+                        raise ApiError(422, "invalid_transcript", "Choose a transcript belonging to this source.")
+
+            document = document_for(GenerateInput(
+                request_id=values.request_id, clips=values.clips, layout=values.layout,
+                aspect=values.aspect, captions=None, title_overlay=values.title_overlay,
+            ))
+            exports = []
+            for trim in values.clips:
+                if not 0 <= trim.start_ms < trim.end_ms <= MAX_DURATION_MS:
+                    raise ApiError(422, "invalid_trim", "Choose a timestamp within the supported 4-hour range.")
+                span_ms = trim.end_ms - trim.start_ms
+                if span_ms < 100 or span_ms > MAX_SEGMENT_MS:
+                    raise ApiError(422, "invalid_trim", "Each YouTube clip segment must be between 0.1 seconds and 10 minutes long.")
+                clip = Clip(source_id=source_id, **trim.model_dump())
+                db.add(clip)
+                db.flush()
+                db.add(EditorRevision(clip_id=clip.id, revision=clip.revision, document=document.model_dump()))
+                db.flush()
+                job = Job(
+                    source_id=source_id,
+                    kind="youtube_clip",
+                    config={
+                        "video_id": reference.video_id,
+                        "start_ms": trim.start_ms,
+                        "end_ms": trim.end_ms,
+                        "layout": values.layout,
+                        "captions": caption_payload,
+                    },
+                )
+                db.add(job)
+                db.flush()
+                item = Export(
+                    clip_id=clip.id, job_id=job.id, name=clip.name, revision=clip.revision,
+                    start_ms=clip.start_ms, end_ms=clip.end_ms, document=document.model_dump(), resolution=720,
+                )
+                db.add(item)
+                db.flush()
+                exports.append(export_view(db, item))
+            db.add(ClipGeneration(
+                id=request_id, source_id=source_id, request=payload, export_ids=[item.id for item in exports],
+            ))
+            return exports
+
     def queue_generation(source_id: str, values: GenerateInput, *, youtube_only: bool):
         request_id = str(values.request_id)
         payload = values.model_dump(mode="json", exclude={"request_id"})
@@ -103,7 +213,11 @@ def register(api, engine):
                 db.flush()
                 db.add(EditorRevision(clip_id=clip.id, revision=clip.revision, document=document.model_dump()))
                 db.flush()
-                exports.append(queue_export(db, ExportInput(clip_id=clip.id, expected_revision=clip.revision)))
+                exports.append(queue_export(
+                    db,
+                    ExportInput(clip_id=clip.id, expected_revision=clip.revision),
+                    job_config={"layout": values.layout} if values.layout == "auto" else None,
+                ))
             db.add(ClipGeneration(
                 id=request_id, source_id=source_id, request=payload, export_ids=[item.id for item in exports],
             ))
