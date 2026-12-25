@@ -562,6 +562,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from .project_admin import register as register_project_admin
 
     register_project_admin(api, engine, settings)
+    from .export_dir import register as register_export_dir
+
+    register_export_dir(api, engine, settings)
     app.include_router(api)
 
     @app.get("/{path:path}", include_in_schema=False)

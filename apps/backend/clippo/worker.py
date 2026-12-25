@@ -223,7 +223,11 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
             job.state, job.stage = "succeeded", "ready"
             job.progress_percent = 100
             job.lease_token = job.lease_until = None
+            export_name = None if importing else item.name
         committed = True
+        if not importing and export_name:
+            from .export_dir import auto_save_export
+            auto_save_export(settings.root, final, export_name)
     finally:
         stage.unlink(missing_ok=True)
         if moved and not committed:
