@@ -114,7 +114,7 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
             assert review.status_code == 409
 
             expect(page.get_by_label("Video file")).to_have_count(0)
-            expect(page.get_by_role("button", name="Generate clips")).to_have_count(0)
+            expect(page.get_by_role("button", name="Generate clips")).to_be_disabled()
             page.get_by_role("button", name="Add to moments").first.click()
             expect(page.get_by_role("button", name="Copy timestamp")).to_be_visible()
 
@@ -229,8 +229,11 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.get_by_role("button", name="Scan heatmap").click()
         expect(page.get_by_text("No Most Replayed moments", exact=False)).to_be_visible()
         page.get_by_text("Add timestamp", exact=True).click()
-        page.get_by_label("Start time (s)").fill("1.5")
-        page.get_by_label("End time (s)").fill("2.9")
+        page.get_by_label("Start time").fill("2348")
+        page.get_by_label("Start time").blur()
+        expect(page.get_by_label("Start time")).to_have_value("23:48")
+        page.get_by_label("Start time").fill("1.5")
+        page.get_by_label("End time").fill("2.9")
         page.get_by_role("button", name="Add moment", exact=True).click()
         page.get_by_role("button", name="Scan heatmap").click()
         expect(page.get_by_role("heading", name="Example podcast")).to_be_visible()
@@ -240,7 +243,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.get_by_role("button", name="Copy timestamp").click()
         expect(page.get_by_role("status").filter(has_text="YouTube timestamp link copied.")).to_be_visible()
         assert page.evaluate("navigator.clipboard.readText()") == timestamp_url
-        expect(page.get_by_role("button", name="Generate clips")).to_have_count(0)
+        expect(page.get_by_role("button", name="Generate clips")).to_be_enabled()
         expect(page.get_by_role("heading", name="Clip settings")).to_have_count(0)
         expect(page.get_by_label("Video file")).to_have_count(0)
         expect(page.get_by_role("link", name="Font & auto subtitles")).to_have_attribute("href", "/?source=local")
@@ -251,7 +254,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.reload()
         expect(page.get_by_text("Source preview and manual trim", exact=True)).to_be_visible(timeout=20_000)
         expect(page.get_by_label("Video file")).to_have_count(0)
-        page.get_by_label("Layout", exact=True).select_option("split-right")
+        page.get_by_label("Crop", exact=True).select_option("split-right")
 
         page.get_by_text("Transcript tools", exact=True).click()
         page.get_by_label("Transcript file").set_input_files({
@@ -259,10 +262,10 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
             "buffer": b"1\n00:00:00,500 --> 00:00:02,500\nA local subtitle for this sample.",
         })
         page.get_by_role("button", name="Import transcript").click()
-        page.get_by_label("Subtitles", exact=True).select_option(label="dialogue.srt")
+        page.get_by_label("Subtitle", exact=True).select_option(label="dialogue.srt")
         page.get_by_text("Subtitle styling", exact=True).click()
         page.get_by_label("Caption style").select_option("word-highlight")
-        page.get_by_label("Subtitle position").select_option("top")
+        page.get_by_label("Subtitle Location").select_option("top")
         page.get_by_label("Subtitle background opacity", exact=False).fill("40")
         page.get_by_text("Title overlay", exact=True).click()
         page.get_by_label("Title text").fill("Podcast highlight")
@@ -315,17 +318,11 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         page.get_by_label("Video file").set_input_files(fixture_video[0])
         page.get_by_role("button", name="Import video").click()
         expect(page.get_by_role("link", name="Project details")).to_be_visible()
+        expect(page.get_by_text("Transcript tools", exact=True)).to_have_count(0)
 
-        page.get_by_label("Start time (s)").fill("0.5")
-        page.get_by_label("End time (s)").fill("2.9")
+        page.get_by_label("Start time").fill("0.5")
+        page.get_by_label("End time").fill("2.9")
         page.get_by_role("button", name="Add moment").click()
-        page.get_by_text("Transcript tools", exact=True).click()
-        page.get_by_label("Transcript file").set_input_files({
-            "name": "clip.srt", "mimeType": "text/plain",
-            "buffer": b"1\n00:00:00,500 --> 00:00:02,500\nA local test subtitle.",
-        })
-        page.get_by_role("button", name="Import transcript").click()
-        page.get_by_label("Subtitles", exact=True).select_option(label="clip.srt")
         page.get_by_label("Stroke width (px)").fill("4")
         page.get_by_label("Stroke color").fill("#302040")
         page.get_by_role("button", name="Generate clips").click()
@@ -339,6 +336,5 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         clip = exported["clips"][0]
         document = client.get(f"/api/v1/clips/{clip['id']}/document").json()["document"]
         assert document["aspect"] == "1:1"
-        assert document["captions"]["stroke_width"] == 4
-        assert document["captions"]["stroke"] == "#302040"
+        assert document["captions"] is None
         browser.close()

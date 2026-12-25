@@ -3,9 +3,12 @@
   import { errorMessage, request, send } from '#lib/api/client.ts';
   import type { components } from '#lib/api/schema.d.ts';
   type Cleanup = components['schemas']['CleanupPreview'];
+  type ExportFolder = components['schemas']['ExportFolderSettings'];
   type Diagnostics = { tools: Record<string, boolean>; used_bytes: number; free_bytes: number; offline_asr: boolean };
   let diagnostics = $state<Diagnostics>();
   let cleanup = $state<Cleanup>();
+  let exportDir = $state('');
+  let autoSave = $state(true);
   let busy = $state(false);
   let error = $state('');
   let message = $state('');
@@ -16,8 +19,29 @@
     try { await task(); } catch (cause) { error = errorMessage(cause); } finally { busy = false; }
   }
   async function inspect() {
-    diagnostics = await request<Diagnostics>('/diagnostics');
-    cleanup = await request<Cleanup>('/storage/cleanup');
+    const [diag, clean, folder] = await Promise.all([
+      request<Diagnostics>('/diagnostics'),
+      request<Cleanup>('/storage/cleanup'),
+      request<ExportFolder>('/settings/export-folder')
+    ]);
+    diagnostics = diag;
+    cleanup = clean;
+    exportDir = folder.export_dir ?? '';
+    autoSave = folder.auto_save;
+  }
+  function saveFolder(event: SubmitEvent) {
+    event.preventDefault();
+    void perform(async () => {
+      const saved = await send<ExportFolder>('PUT', '/settings/export-folder', {
+        export_dir: exportDir.trim() || null,
+        auto_save: autoSave
+      });
+      exportDir = saved.export_dir ?? '';
+      autoSave = saved.auto_save;
+      message = saved.export_dir
+        ? `Export folder set to ${saved.export_dir}.`
+        : 'Export folder cleared. Use Download MP4 to save clips through your browser.';
+    });
   }
   onMount(() => { void perform(inspect); });
   function clear() {
@@ -45,6 +69,30 @@
       <li>Managed media · {size(diagnostics.used_bytes)}</li>
       <li>Free disk · {size(diagnostics.free_bytes)}</li>
     </ul>
+    <h2>Export folder</h2>
+    <p class="muted">Save finished Clippo MP4s directly to a folder of your choice without changing your browser’s default Downloads folder.</p>
+    <form class="stack" onsubmit={saveFolder}>
+      <label class="field">
+        <span>Destination folder (full path)</span>
+        <input type="text" placeholder="/home/user/Videos/Clippo" bind:value={exportDir} disabled={busy} />
+      </label>
+      <label class="folder-check">
+        <input type="checkbox" bind:checked={autoSave} disabled={busy} />
+        <span>Automatically copy finished exports to this folder</span>
+      </label>
+      <div class="actions">
+        {#if exportDir.trim()}
+          <button class="button" type="button" disabled={busy} onclick={() => {
+            exportDir = '';
+            void perform(async () => {
+              await send<ExportFolder>('PUT', '/settings/export-folder', { export_dir: null, auto_save: autoSave });
+              message = 'Export folder cleared.';
+            });
+          }}>Clear folder</button>
+        {/if}
+        <button class="button primary" type="submit" disabled={busy}>Save folder</button>
+      </div>
+    </form>
     {#if cleanup}
       <h2>Storage cleanup</h2>
       {#if cleanup.active}
@@ -59,3 +107,9 @@
     {#if message}<p class="notice" role="status">{message}</p>{/if}
   </section>
 {/if}
+
+<style>
+  .folder-check { display: flex; align-items: center; gap: .5rem; font-size: .88rem; }
+  .folder-check input { width: auto; min-height: auto; }
+  .actions { justify-content: start; }
+</style>
