@@ -22,7 +22,7 @@ Clippo names new records from the video ID or local filename. Open **Projects** 
 
 ## Optional providers
 
-For offline ASR, set `CLIPPO_ASR_MODEL` to a local Faster Whisper model directory with its tokenizer and config files. Restart the launcher to install the optional dependency. The transcript panel exposes transcription when the model is available. [Faster Whisper documentation](https://github.com/SYSTRAN/faster-whisper)
+For automatic subtitles, `./scripts/dev.sh` installs the locked `faster-whisper` extra. Choose a Whisper model (`tiny`, `base`, `small`, `medium`, or `large-v3`) in the Clipper workspace; Faster Whisper auto-detects the language and downloads the selected model into the local Hugging Face cache on first use. To run strictly offline with a pre-downloaded CTranslate2 model directory (containing `model.bin`, `tokenizer.json`, and `config.json`), set `CLIPPO_ASR_MODEL` before starting the launcher. [Faster Whisper documentation](https://github.com/SYSTRAN/faster-whisper)
 
 Set `CLIPPO_YOUTUBE_API_KEY` if you use the optional reference metadata endpoint, `POST /api/v1/references/youtube`. [YouTube Data API videos resource](https://developers.google.com/youtube/data/reference/rest/v3/videos)
 

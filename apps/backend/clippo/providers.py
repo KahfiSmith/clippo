@@ -11,6 +11,7 @@ from urllib.error import URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+from fastapi import Body
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -20,6 +21,21 @@ from .db import Asset, Job, Source
 from .media import MediaError, run_media
 from .transcript_store import save_version
 from .transcripts import ParsedTranscript, Segment, Word, parse_transcript
+
+WHISPER_MODELS = ("tiny", "base", "small", "medium", "large-v3")
+DEFAULT_WHISPER_MODEL = "small"
+
+
+class AsrStatusView(BaseModel):
+    available: bool
+    model: str | None = None
+    models: list[str]
+    default_model: str
+    local_model: str | None = None
+
+
+class TranscribeInput(BaseModel):
+    model: str | None = Field(default=None, max_length=120)
 
 
 class ReferenceInput(BaseModel):
@@ -59,9 +75,13 @@ def youtube_id(url):
     return candidate if re.fullmatch(r"[A-Za-z0-9_-]{11}", candidate) else None
 
 
+def faster_whisper_available() -> bool:
+    return importlib.util.find_spec("faster_whisper") is not None
+
+
 def model_directory():
     configured = os.environ.get("CLIPPO_ASR_MODEL", "")
-    if not configured or importlib.util.find_spec("faster_whisper") is None:
+    if not configured or not faster_whisper_available():
         return None
     path = Path(configured).resolve()
     if not path.is_dir() or not all(
@@ -69,6 +89,27 @@ def model_directory():
     ):
         return None
     return path
+
+
+def asr_available() -> bool:
+    return faster_whisper_available()
+
+
+def available_models() -> list[str]:
+    local = model_directory()
+    if local is None:
+        return list(WHISPER_MODELS)
+    return [local.name, *(name for name in WHISPER_MODELS if name != local.name)]
+
+
+def resolve_model(requested: str | None) -> tuple[str, Path | None]:
+    local = model_directory()
+    choice = (requested or "").strip() or (local.name if local else DEFAULT_WHISPER_MODEL)
+    if local is not None and choice == local.name:
+        return choice, local
+    if choice in WHISPER_MODELS:
+        return choice, None
+    raise ValueError(f"Unsupported Whisper model: {choice}")
 
 
 def register(api, engine):
@@ -91,41 +132,65 @@ def register(api, engine):
         return ReferenceView(video_id=id, metadata="Available", title=item["snippet"]["title"],
                              duration=item["contentDetails"]["duration"])
 
-    @api.get("/providers/asr")
+    @api.get("/providers/asr", response_model=AsrStatusView)
     def asr_status():
-        directory = model_directory()
-        return {"available": directory is not None, "model": directory.name if directory else None}
+        available = asr_available()
+        local = model_directory()
+        default = local.name if local is not None else DEFAULT_WHISPER_MODEL
+        return AsrStatusView(
+            available=available,
+            model=default if available else None,
+            models=available_models(),
+            default_model=default,
+            local_model=local.name if local is not None else None,
+        )
 
     @api.post("/sources/{id}/transcribe", response_model=JobView, status_code=202)
-    def enqueue_transcription(id: str):
-        directory = model_directory()
-        if directory is None:
-            raise ApiError(409, "asr_unavailable", "Configure the local ASR model before requesting transcription.")
+    def enqueue_transcription(id: str, values: TranscribeInput = Body(default_factory=TranscribeInput)):
+        if not asr_available():
+            raise ApiError(409, "asr_unavailable", "Install faster-whisper (the ASR extra) before requesting transcription.")
+        try:
+            model_name, _ = resolve_model(values.model)
+        except ValueError as exc:
+            raise ApiError(422, "invalid_model", str(exc)) from exc
         with Session(engine) as db, db.begin():
             db.execute(text("BEGIN IMMEDIATE"))
             source = required(db, Source, id)
             ready_source_duration(source)
             if not source.metadata_json.get("has_audio"):
                 raise ApiError(422, "audio_missing", "The source has no audio stream to transcribe.")
-            previous = db.scalar(select(Job).filter_by(source_id=id, kind="transcribe")
-                                 .where(Job.state.in_(("queued", "running", "succeeded")))
-                                 .order_by(Job.created_at.desc()).limit(1))
+            candidates = db.scalars(select(Job).filter_by(source_id=id, kind="transcribe")
+                                    .where(Job.state.in_(("queued", "running", "succeeded")))
+                                    .order_by(Job.created_at.desc()))
+            local = model_directory()
+            fallback = local.name if local is not None else DEFAULT_WHISPER_MODEL
+            previous = next(
+                (job for job in candidates if ((job.config or {}).get("model") or fallback) == model_name),
+                None,
+            )
             if previous:
                 return JobView.model_validate(previous)
-            job = Job(source_id=id, kind="transcribe")
+            job = Job(source_id=id, kind="transcribe", config={"model": model_name})
             db.add(job)
             db.flush()
             return JobView.model_validate(job)
 
 
 def process_transcription(engine, settings, claim, update_lease, require_lease):
-    directory = model_directory()
-    if directory is None:
-        raise MediaError("Install the ASR extra and configure a complete local Whisper model.")
+    if not asr_available():
+        raise MediaError("Install the ASR extra (faster-whisper) before requesting transcription.")
     with Session(engine) as db:
         source = db.get(Source, claim.source_id)
+        job = db.get(Job, claim.job_id)
+        requested = (job.config or {}).get("model") if job else None
         digest = db.get(Asset, source.original_id).sha256
         duration = source.metadata_json["duration_ms"]
+    try:
+        model_name, directory = resolve_model(requested)
+    except ValueError as exc:
+        raise MediaError(str(exc)) from exc
+    target = str(directory) if directory is not None else model_name
+    min_timeout = 300 if directory is not None else 900
     path = settings.media_path("sources", claim.source_id, ".upload")
     update_lease(engine, claim, stage="transcribing")
 
@@ -134,8 +199,8 @@ def process_transcription(engine, settings, claim, update_lease, require_lease):
 
     try:
         result = run_media(
-            [sys.executable, "-m", "clippo.asr_engine", str(path), str(directory), str(duration)],
-            heartbeat, max(300, min(21_600, duration // 1000 * 15)),
+            [sys.executable, "-m", "clippo.asr_engine", str(path), target, str(duration)],
+            heartbeat, max(min_timeout, min(21_600, duration // 1000 * 15)),
         )
         parsed = parse_transcript(result, "json", duration)
     except (MediaError, ValueError) as exc:
@@ -145,10 +210,11 @@ def process_transcription(engine, settings, claim, update_lease, require_lease):
                       tuple(Word(word.text, word.start_ms, word.end_ms, "estimated") for word in cue.words))
               for cue in parsed.segments), parsed.word_count, parsed.word_count, parsed.has_overlaps
     )
-    identity = hashlib.sha256(f"offline-asr-v1:{digest}:{directory.name}".encode()).hexdigest()
+    identity = hashlib.sha256(f"offline-asr-v1:{digest}:{model_name}".encode()).hexdigest()
+    label = "Offline transcription" if directory is not None else f"Whisper ({model_name})"
     with Session(engine) as db, db.begin():
         db.execute(text("BEGIN IMMEDIATE"))
         job = require_lease(db, claim)
-        save_version(db, claim.source_id, "Offline transcription", "json", identity, "", estimated)
+        save_version(db, claim.source_id, label, "json", identity, "", estimated)
         job.state, job.stage = "succeeded", "ready"
         job.lease_token = job.lease_until = None

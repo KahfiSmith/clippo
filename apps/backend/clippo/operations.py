@@ -78,7 +78,7 @@ def cleanup_items(db, settings):
 def register(api, engine, settings):
     from .api import ApiError, current_source, export_view, required
     from .db import Source
-    from .providers import model_directory
+    from .providers import asr_available
 
     def jobs_snapshot():
         with Session(engine) as db:
@@ -161,7 +161,7 @@ def register(api, engine, settings):
                 flags["h264"] = False
         return {
             "tools": flags, "used_bytes": size, "free_bytes": shutil.disk_usage(settings.root).free,
-            "upload_limit": MAX_UPLOAD, "disk_reserve": DISK_RESERVE, "offline_asr": model_directory() is not None,
+            "upload_limit": MAX_UPLOAD, "disk_reserve": DISK_RESERVE, "offline_asr": asr_available(),
         }
 
     @api.get("/storage/cleanup", response_model=CleanupPreview)
