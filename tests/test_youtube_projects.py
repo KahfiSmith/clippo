@@ -192,6 +192,31 @@ def test_text_and_timed_subtitles_render_translucent_strips(tmp_path):
     assert frame.getpixel((0, 0)) == (0, 0, 0, 0)
 
 
+def test_compact_title_renders_tight_background_and_wraps_long_text(tmp_path):
+    options = GenerateInput(
+        request_id=uuid4(), clips=[{"name": "Title test", "start_ms": 0, "end_ms": 1000}],
+        title_overlay={
+            "text": "Risiko orang gak enakan", "position": "center",
+            "background_opacity": 60, "background_style": "compact", "size": 36,
+        },
+    )
+    layer = document_for(options).layers[-1]
+    image = tmp_path / "compact.png"
+    graphics_file(image, layer, 720, 140, {})
+    with Image.open(image) as strip:
+        left, top, right, bottom = strip.getbbox()
+        assert right - left < 440 and bottom - top < 50
+        assert abs((left + right) / 2 - 360) < 2
+        assert abs((top + bottom) / 2 - 70) < 2
+        assert strip.getpixel((left + 1, top + 1)) == (0, 0, 0, 153)
+
+    layer.text = "Saat kita tidak bisa bilang tidak karena ingin semua orang tetap merasa nyaman"
+    graphics_file(image, layer, 720, 140, {})
+    with Image.open(image) as strip:
+        left, top, right, bottom = strip.getbbox()
+        assert right - left <= 720 * .85 + 1 and 50 < bottom - top < 100
+
+
 def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_video, tmp_path):
     chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
     if not chrome or not (settings.web_root / "200.html").is_file():
@@ -276,7 +301,10 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.get_by_text("Title overlay", exact=True).click()
         page.get_by_label("Title text").fill("Podcast highlight")
         page.get_by_role("button", name="Use center strip").click()
-        expect(page.get_by_text("Podcast highlight", exact=True)).to_be_visible()
+        expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("compact")
+        page.get_by_role("slider", name="Title font size", exact=False).fill("32")
+        expect(page.get_by_role("img", name="Title style preview", exact=True)).to_be_visible()
+        expect(page.get_by_label("Layout preview").get_by_text("Podcast highlight", exact=True)).to_be_visible()
         expect(page.get_by_label("Layout preview").get_by_text("contohnya", exact=True)).to_be_visible()
         with page.expect_request(lambda req: req.method == "POST" and req.url.endswith(generator)) as sent:
             page.get_by_role("button", name="Generate clips").click()
@@ -294,6 +322,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         assert document["captions"]["background_opacity"] == 40
         title = document["layers"][2]
         assert title["text"] == "Podcast highlight" and title["background_opacity"] == 60
+        assert title["size"] == 32 and title["background_style"] == "compact"
         assert title["y"] + title["h"] / 2 == .5
 
         request = sent.value.post_data_json

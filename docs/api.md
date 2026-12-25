@@ -35,6 +35,8 @@ A YouTube project supports timed transcript import and ranking as soon as it is 
 
 The generation endpoints take a `request_id` UUID, `clips`, and optional `layout`, `aspect`, `speaker_fallback`, `captions`, and `title_overlay`. Supported layouts are `center`, `left`, `right`, `split-left`, `split-right`, `auto`, and `person`. The `auto` layout follows the active speaker. The `person` layout uses visual motion to follow one person. For both, `speaker_fallback` selects the initial crop. Reusing the same UUID, source, and input returns the original export receipts. Changing the input with the same UUID returns `409`.
 
+`title_overlay.background_style` selects `compact` or `full`. Compact wraps to at most two lines, with the strip fitting the text inside 85% of the layer width. The optional `size` sets the target font size at the reference render resolution. Omitting the new fields uses the existing full-width rendering.
+
 Use the standard source upload route with `matched_reference=true` to attach an authorized MP4 with matching timing. The upload retains the source ID and its existing transcript versions and analysis results. The worker checks that all imported cues fit within the file's duration before publishing the local preview. A failed attachment can be replaced using the same route. Candidate acceptance, local transcription, and editing require a playable local source.
 
 ## Transcript Import

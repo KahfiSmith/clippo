@@ -26,6 +26,8 @@ Clippo names new records from the video ID or local filename. Open **Projects** 
 
 Use **Auto framing** to reframe a landscape source during export. **Follow speaker** estimates who is speaking from mouth movement and audio activity. **Follow person** starts with the largest visible face in the shot, then follows that person using visual motion and can keep moving through a brief missed detection. Choose **Center**, **Left**, or **Right** as the fallback while auto framing is on, or as a fixed crop while it is off. The split layouts keep the gameplay and facecam framing fixed.
 
+New titles use a **Compact strip** sized to the text, with room for two lines. Open **Title overlay** to change the size and opacity, choose **Full width**, or use the center strip shortcut. The clip editor also exposes text size and background shape.
+
 Use **Settings → Export folder** to save a copy of finished clips to a folder on this machine. Set an absolute path and choose whether Clippo saves each completed clip automatically.
 
 ## Optional providers

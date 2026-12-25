@@ -66,7 +66,7 @@
   let captionEffect = $state<Effect>('static');
   let subtitlePosition = $state<Position>('bottom');
   let subtitleOpacity = $state(0);
-  let title = $state<Title>({ text: '', position: 'top', background_opacity: 0 });
+  let title = $state<Title>({ text: '', position: 'top', background_opacity: 0, background_style: 'compact', size: 36 });
   let first = $state('');
   let last = $state('');
   let heatmapStatus = $state<Heatmap['status']>();
@@ -94,6 +94,7 @@
   const tracking = $derived(autoFraming && !split);
   const captionY = $derived(captionEffect === 'animotion' && subtitlePosition === 'bottom'
     ? animotion.y : subtitleY[subtitlePosition]);
+  const titleSize = $derived(title.size ?? (title.background_style === 'compact' ? 36 : 48));
   const versions = $derived(transcript && !transcripts.some((item) => item.id === transcript.id)
     ? [transcript, ...transcripts] : transcripts);
   const canGenerate = $derived(
@@ -392,6 +393,18 @@
   </span>
 {/snippet}
 
+{#snippet previewTitle(fontSize: string)}
+  {#if title.background_style === 'compact'}
+    <span class="compact-title-text" style:font-size={fontSize}
+      style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>
+      <span class="compact-title-words">{title.text}</span>
+    </span>
+  {:else}
+    <span class="full-title-text" style:font-size={fontSize}
+      style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>{title.text}</span>
+  {/if}
+{/snippet}
+
 {#snippet ratioField()}
   <div class="field">
     <label for="generator-aspect">Ratio</label>
@@ -492,8 +505,9 @@
           <span>{aspect}</span>
           {#if layout === 'split-left' || layout === 'split-right'}<span class="facecam">Facecam · {layout === 'split-left' ? 'left' : 'right'}</span>{/if}
           {#if title.text.trim()}
-            <span class="title-preview" style:top={`${titleTop[title.position]}%`}
-              style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>{title.text}</span>
+            <div class="title-preview" style:top={`${titleTop[title.position]}%`}>
+              {@render previewTitle(`${titleSize / 7.2}cqw`)}
+            </div>
           {/if}
           {#if captionMode !== 'off'}
             <span class="sample" style:top={`${captionY * 100}%`}
@@ -529,8 +543,9 @@
             <span>{aspect}</span>
             {#if layout === 'split-left' || layout === 'split-right'}<span class="facecam">Facecam · {layout === 'split-left' ? 'left' : 'right'}</span>{/if}
             {#if title.text.trim()}
-              <span class="title-preview" style:top={`${titleTop[title.position]}%`}
-                style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>{title.text}</span>
+              <div class="title-preview" style:top={`${titleTop[title.position]}%`}>
+                {@render previewTitle(`${titleSize / 7.2}cqw`)}
+              </div>
             {/if}
             {#if captionMode !== 'off'}
               <span class="sample" style:top={`${captionY * 100}%`}
@@ -654,6 +669,21 @@
           <label class="field"><span>Title background opacity ({title.background_opacity}%)</span>
             <input type="range" min="0" max="100" bind:value={title.background_opacity} disabled={!!busy} />
           </label>
+          <label class="field"><span>Title background</span>
+            <select value={title.background_style ?? 'full'} disabled={!!busy}
+              onchange={(event) => { title.background_style = event.currentTarget.value as Title['background_style']; }}>
+              <option value="compact">Compact strip</option><option value="full">Full width</option>
+            </select>
+          </label>
+          <label class="field"><span>Title font size ({titleSize}px)</span>
+            <input type="range" min="12" max="96" value={titleSize} disabled={!!busy}
+              oninput={(event) => { title.size = event.currentTarget.valueAsNumber; }} />
+          </label>
+          {#if title.text.trim()}
+            <div class="title-demo full-width" role="img" aria-label="Title style preview">
+              {@render previewTitle(`${titleSize * .55}px`)}
+            </div>
+          {/if}
           <div class="actions">
             <button class="button compact" type="button" disabled={!!busy}
               onclick={() => { title.position = 'center'; title.background_opacity = 60; }}>Use center strip</button>
@@ -812,6 +842,7 @@
   .preview {
     inline-size: 100%; aspect-ratio: 9 / 16; position: relative; display: grid; place-items: center; overflow: clip;
     border-radius: .55rem; border: 1px solid var(--border); background: #101116; font-size: .7rem;
+    container-type: inline-size;
   }
   .preview.split { align-content: start; padding-block-start: .35rem; }
   .facecam { position: absolute; inset-block-end: 0; block-size: 25%; inline-size: 100%; display: grid; place-items: center; background: #303246; font-size: .55rem; text-align: center; }
@@ -819,8 +850,12 @@
     position: absolute; inset-inline: 0; font-weight: 700; text-align: center; line-height: 1.05;
   }
   .title-preview {
-    display: grid; align-items: center; block-size: 11%; padding-inline: .15rem; overflow: clip; font-size: .55rem;
-    overflow-wrap: anywhere;
+    display: grid; place-items: center; block-size: 11%; overflow: clip; font-weight: 400;
+  }
+  .title-demo { display: grid; place-items: center; min-block-size: 3rem; background: var(--field); color: white; }
+  .full-title-text {
+    display: grid; place-items: center; inline-size: 100%; block-size: 100%; padding: .2em .4em;
+    text-align: center; overflow-wrap: anywhere;
   }
   .sample { transform: translateY(-50%); padding: .12rem .15rem; }
   .caption-demo { padding: .85rem; text-align: center; overflow: hidden; }
