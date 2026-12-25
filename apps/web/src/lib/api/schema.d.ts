@@ -107,6 +107,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/youtube/clips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Youtube Clips */
+        post: operations["generate_youtube_clips_api_v1_sources__source_id__youtube_clips_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -849,6 +866,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/export-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Export Folder */
+        get: operations["get_export_folder_api_v1_settings_export_folder_get"];
+        /** Set Export Folder */
+        put: operations["set_export_folder_api_v1_settings_export_folder_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{export_id}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Export */
+        post: operations["save_export_api_v1_exports__export_id__save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -936,6 +988,19 @@ export interface components {
             expected_version?: number | null;
             /** Clips */
             clips: components["schemas"]["ClipTarget"][];
+        };
+        /** AsrStatusView */
+        AsrStatusView: {
+            /** Available */
+            available: boolean;
+            /** Model */
+            model?: string | null;
+            /** Models */
+            models: string[];
+            /** Default Model */
+            default_model: string;
+            /** Local Model */
+            local_model?: string | null;
         };
         /** BatchExportInput */
         BatchExportInput: {
@@ -1141,6 +1206,16 @@ export interface components {
             /** Persisted */
             persisted: boolean;
         };
+        /** ExportFolderSettings */
+        ExportFolderSettings: {
+            /** Export Dir */
+            export_dir?: string | null;
+            /**
+             * Auto Save
+             * @default true
+             */
+            auto_save: boolean;
+        };
         /** ExportInput */
         ExportInput: {
             /** Clip Id */
@@ -1182,7 +1257,7 @@ export interface components {
              * @default center
              * @enum {string}
              */
-            layout: "center" | "split-left" | "split-right";
+            layout: "center" | "split-left" | "split-right" | "auto";
             /**
              * Aspect
              * @default 9:16
@@ -1491,6 +1566,11 @@ export interface components {
              */
             action: "accept" | "reject" | "reset";
         };
+        /** SaveExportResult */
+        SaveExportResult: {
+            /** Saved Path */
+            saved_path: string;
+        };
         /** SaveFromClip */
         SaveFromClip: {
             /** Name */
@@ -1551,6 +1631,11 @@ export interface components {
              * @default 0
              */
             background_opacity: number;
+        };
+        /** TranscribeInput */
+        TranscribeInput: {
+            /** Model */
+            model?: string | null;
         };
         /** TranscriptPage */
         TranscriptPage: {
@@ -1699,6 +1784,87 @@ export interface components {
             online: boolean;
             /** Last Seen */
             last_seen: number | null;
+        };
+        /** YouTubeCaptionOptions */
+        YouTubeCaptionOptions: {
+            /** Transcript Id */
+            transcript_id?: string | null;
+            /** Whisper Model */
+            whisper_model?: string | null;
+            /** Font Id */
+            font_id?: string | null;
+            /**
+             * Effect
+             * @default static
+             * @enum {string}
+             */
+            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box";
+            /**
+             * Fill
+             * @default #FFFFFF
+             */
+            fill: string;
+            /**
+             * Active
+             * @default #F9DE68
+             */
+            active: string;
+            /**
+             * Stroke
+             * @default #101116
+             */
+            stroke: string;
+            /** Stroke Width */
+            stroke_width?: number | null;
+            /**
+             * Size
+             * @default 56
+             */
+            size: number;
+            /**
+             * Background Opacity
+             * @default 0
+             */
+            background_opacity: number;
+            /**
+             * Y
+             * @default 0.78
+             */
+            y: number;
+            /**
+             * Max Words
+             * @default 5
+             */
+            max_words: number;
+            /**
+             * Offset Ms
+             * @default 0
+             */
+            offset_ms: number;
+        };
+        /** YouTubeClipInput */
+        YouTubeClipInput: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Clips */
+            clips: components["schemas"]["TrimInput"][];
+            /**
+             * Layout
+             * @default center
+             * @enum {string}
+             */
+            layout: "center" | "split-left" | "split-right" | "auto";
+            /**
+             * Aspect
+             * @default 9:16
+             * @enum {string}
+             */
+            aspect: "9:16" | "16:9" | "1:1" | "4:5";
+            captions?: components["schemas"]["YouTubeCaptionOptions"] | null;
+            title_overlay?: components["schemas"]["TitleOverlay"] | null;
         };
         /** YouTubeProjectInput */
         YouTubeProjectInput: {
@@ -1920,6 +2086,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["GenerateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_youtube_clips_api_v1_sources__source_id__youtube_clips_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YouTubeClipInput"];
             };
         };
         responses: {
@@ -3405,7 +3606,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AsrStatusView"];
                 };
             };
         };
@@ -3419,7 +3620,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TranscribeInput"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {
@@ -3589,6 +3794,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_export_folder_api_v1_settings_export_folder_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFolderSettings"];
+                };
+            };
+        };
+    };
+    set_export_folder_api_v1_settings_export_folder_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportFolderSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFolderSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_export_api_v1_exports__export_id__save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaveExportResult"];
                 };
             };
             /** @description Validation Error */

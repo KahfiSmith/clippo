@@ -1,10 +1,9 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { onMount, tick } from 'svelte';
-  import { api, errorMessage, type ProjectDetail, type Transcript } from './api/client';
+  import { api, errorMessage, request, send, type ProjectDetail } from './api/client';
   import { jobLabel, timecode } from './format';
   import JobProgress from './JobProgress.svelte';
-  import TranscriptPanel from './TranscriptPanel.svelte';
   import YouTubeGenerator from './YouTubeGenerator.svelte';
 
   let mode = $state<'youtube' | 'file'>('youtube');
@@ -16,8 +15,8 @@
   let workspaceKey = $state(0);
   let busy = $state(false);
   let error = $state('');
-  let imported = $state<Transcript>();
-  let preview = $state<HTMLVideoElement>();
+  let saveMessage = $state('');
+  let exportDir = $state<string | null>(null);
   let previewPane = $state<HTMLDetailsElement>();
   let active = false;
   let polling = false;
@@ -37,6 +36,9 @@
   onMount(() => {
     active = true;
     if (page.url.searchParams.get('source') === 'local') changeMode('file');
+    void request<{ export_dir: string | null }>('/settings/export-folder')
+      .then((settings) => { if (active) exportDir = settings.export_dir; })
+      .catch(() => {});
     const timer = setInterval(async () => {
       if (busy || polling || (!pendingImport && !pendingExport)) return;
       polling = true;
@@ -50,7 +52,6 @@
   function resetSource() {
     projectId = undefined;
     project = undefined;
-    imported = undefined;
     error = '';
     workspaceKey += 1;
   }
@@ -89,10 +90,15 @@
     }
   }
 
-  function seekSource(ms: number) {
-    if (!preview) return;
-    if (previewPane) previewPane.open = true;
-    preview.currentTime = ms / 1000;
+  async function saveToFolder(exportId: string) {
+    saveMessage = '';
+    error = '';
+    try {
+      const result = await send<{ saved_path: string }>('POST', `/exports/${exportId}/save`, {});
+      saveMessage = `Saved to ${result.saved_path}`;
+    } catch (cause) {
+      error = errorMessage(cause);
+    }
   }
 
   async function upload(event: SubmitEvent) {
@@ -132,8 +138,10 @@
     {#if mode === 'youtube'}
       <label class="field">
         <span>YouTube URL</span>
-        <input type="url" required form="clipper-scan" placeholder="https://www.youtube.com/watch?v=…" value={url} maxlength="500" disabled={busy}
+        <input type="url" required form="clipper-scan" placeholder="https://www.youtube.com/watch?v=…" value={url} maxlength="500"
+          autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="clipper-url-help" disabled={busy}
           oninput={(event) => changeUrl(event.currentTarget.value)} />
+        <span id="clipper-url-help" class="field-help">Paste a YouTube video or Shorts link to load its preview and Most Replayed moments.</span>
       </label>
     {:else if source?.proxy_id}
       <div class="section-header">
@@ -172,7 +180,7 @@
       sourceId={source?.id} watchUrl={source?.youtube?.watch_url} localMode={mode === 'file'} workspace
       mediaReady={!!source?.proxy_id} mediaDuration={source?.metadata?.duration_ms ?? 0}
       hasAudio={source?.metadata?.has_audio ?? false} sourcePending={mode === 'file' && (busy || pendingImport)}
-      transcript={imported} prepareReference={mode === 'youtube' ? prepareReference : undefined}
+      prepareReference={mode === 'youtube' ? prepareReference : undefined}
       onChooseLocal={openSubtitleSettings} onGenerated={refresh}
     />
   {/key}
@@ -182,27 +190,29 @@
       <summary>Source preview</summary>
       <!-- This is a user-supplied local recording. -->
       <!-- svelte-ignore a11y_media_has_caption -->
-      <video controls preload="metadata" bind:this={preview} src={api.asset(source.proxy_id)}></video>
-    </details>
-  {/if}
-
-  {#if source}
-    <details class="transcript-tools">
-      <summary>Transcript tools</summary>
-      {#key source.id}
-        <TranscriptPanel sourceId={source.id} mediaReady={!!source.proxy_id} watchUrl={source.youtube?.watch_url}
-          onSeek={seekSource} onImported={(transcript) => { imported = transcript; }} />
-      {/key}
+      <video controls preload="metadata" src={api.asset(source.proxy_id)}></video>
     </details>
   {/if}
 
   {#if project?.exports.length}
     <section class="panel stack outputs" aria-label="Exports">
       <div class="section-header"><h2>Exports</h2><a class="button compact" href="/projects/{project.id}">Project details</a></div>
+      {#if saveMessage}<p class="notice" role="status">{saveMessage}</p>{/if}
       {#each project.exports as item (item.id)}
         <div class="section-header output">
-          <div><strong>{item.name}</strong><small>{jobLabel(item.job)}</small><JobProgress job={item.job} label="Render progress" /></div>
-          {#if item.asset_id}<a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>{/if}
+          <div>
+            <strong>{item.name}</strong>
+            <small>{item.job.error ?? jobLabel(item.job)}</small>
+            <JobProgress job={item.job} label="Render progress" />
+          </div>
+          {#if item.asset_id}
+            <div class="actions">
+              {#if exportDir}
+                <button type="button" class="button compact" onclick={() => saveToFolder(item.id)}>Save to folder</button>
+              {/if}
+              <a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>
+            </div>
+          {/if}
         </div>
         {#if item.asset_id}
           <details><summary>Preview clip</summary>
@@ -217,17 +227,17 @@
 </div>
 
 <style>
-  .clipper { width: min(100%, 59rem); margin-inline: auto; }
+  .clipper { width: 100%; }
   .source-panel { border-bottom: 0; border-radius: .85rem .85rem 0 0; }
-  .clipper :global(.generator.single-column) { border-radius: 0 0 .85rem .85rem; }
+  .clipper :global(.generator) { border-radius: 0 0 .85rem .85rem; }
   .youtube-view .source-panel { background: #171424; border-color: #40354e; }
-  .youtube-view :global(.reference-review .moment-pane) { border-radius: 0 0 .85rem .85rem; }
+  .youtube-view :global(.reference-review .form-pane) { border-radius: 0 0 .85rem .85rem; }
   .source-switch { display: flex; flex-wrap: wrap; gap: .3rem; padding: .18rem; border: 1px solid var(--border); border-radius: .6rem; background: var(--field); }
   .source-switch button { border-color: transparent; background: transparent; color: var(--muted); }
   .source-switch button[aria-pressed='true'] { background: #362948; color: var(--accent); }
   .file-form { justify-content: start; align-items: end; }
   .file-form .field { flex: 1 1 13rem; }
-  .transcript-tools, .source-preview { margin-bottom: .8rem; }
+  .source-preview { margin-bottom: .8rem; }
   .source-preview video, .outputs video { max-width: 100%; max-height: 65vh; }
   summary { cursor: pointer; padding-block: .4rem; }
   .output { padding-top: .45rem; border-top: 1px solid var(--border); }
