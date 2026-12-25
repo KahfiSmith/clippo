@@ -188,13 +188,15 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                     return atlas(painter, duration_ms, directory, heartbeat)
 
             crop_x_expr = None
-            if not importing and job_config.get("layout") == "auto":
-                from .speaker_track import crop_x_expression, track_active_speaker
+            tracking_layout = job_config.get("layout")
+            if not importing and tracking_layout in ("auto", "person"):
+                from .speaker_track import crop_x_expression, track_reframe
 
                 update_lease(engine, claim, stage="tracking")
-                segments = track_active_speaker(
+                segments = track_reframe(
                     source_path, start_ms, duration_ms, settings.root, heartbeat,
                     fallback_x=document["layers"][0].get("anchor_x", .5),
+                    visual_only=tracking_layout == "person",
                 )
                 crop_x_expr = crop_x_expression(segments)
 

@@ -9,13 +9,15 @@ from clippo import speaker_track
 from clippo.editor import Document, Layer
 from clippo.editor_render import render
 from clippo.media import probe
+from clippo.person_track import PersonTrack
 from clippo.speaker_track import (
     CropSegment,
     _SpeakerChoice,
     _Track,
+    choose_person_segments,
     choose_speaker_segments,
     crop_x_expression,
-    track_active_speaker,
+    track_reframe,
 )
 
 from test_m1 import ffmpeg, fixture_video
@@ -71,6 +73,57 @@ def test_small_reframing_pans_and_scene_cut_snaps():
     assert "clip((t-0.500)/0.150,0,1)" in crop_x_expression(segments)
 
 
+def test_person_lock_uses_torso_motion_without_switching_to_other_face():
+    initial = np.zeros((180, 320), dtype=np.uint8)
+    # The texture belongs to the subject's shirt below the face box.
+    initial[64:108, 48:82] = np.random.default_rng(7).integers(0, 256, (44, 34), dtype=np.uint8)
+    shifted = np.roll(initial, 12, axis=1)
+    face = (44, 28, 44, 48)
+    other = (220, 26, 56, 53)
+    tracker = PersonTrack()
+    assert tracker.observe(initial, None, [face], 0) == 66 / 320
+    assert abs(tracker.observe(shifted, initial, [other], 125) - 78 / 320) < .005
+    assert tracker.observe(shifted, shifted, [other], 1000) == 248 / 320
+
+
+def test_person_crop_is_rate_limited_interpolated_and_resets_at_scene_cut():
+    segments = choose_person_segments(
+        [(0, .25, False), (100, .8, False), (200, .8, False), (300, .65, True)], 500,
+    )
+    assert np.isclose(segments[0].end_center_x, .292)
+    assert segments[1].end_center_x > segments[0].end_center_x
+    assert segments[2].end_center_x is None
+    assert segments[3].center_x == .65
+    assert "clip((t-0.000)/0.100,0,1)" in crop_x_expression(segments)
+
+
+def test_person_crop_long_path_stays_bounded_and_ffmpeg_accepts_it():
+    samples = [(time_ms, .25 if time_ms < 1500 else .75, False) for time_ms in range(0, 3000, 4)]
+    segments = choose_person_segments(samples, 3000)
+    assert len(segments) <= speaker_track.MAX_PERSON_SEGMENTS
+    expression = crop_x_expression(segments)
+    ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=30:d=3",
+           "-vf", f"crop=w=100:h=180:x='{expression}'", "-f", "null", "-")
+
+
+def test_person_tracking_does_not_need_audio(fixture_video, tmp_path, monkeypatch):
+    sample = 0
+
+    def detect(_frame):
+        nonlocal sample
+        sample += 1
+        return None, np.array([[106 + sample * 4, 75, 44, 50]], dtype=np.float32)
+
+    def unexpected_audio(*_):
+        raise AssertionError("Visual tracking should not read audio")
+
+    monkeypatch.setattr(speaker_track, "resolve_yunet_model", lambda _root: tmp_path / "mock.onnx")
+    monkeypatch.setattr(speaker_track, "_audio_rms_series", unexpected_audio)
+    monkeypatch.setattr(cv2, "FaceDetectorYN", SimpleNamespace(create=lambda *a, **kw: SimpleNamespace(detect=detect)))
+    segments = track_reframe(fixture_video[0], 0, 2000, tmp_path, visual_only=True)
+    assert segments[-1].center_x > segments[0].center_x + .08
+
+
 def test_tracking_switches_between_two_visible_speakers_after_a_seek(fixture_video, tmp_path, monkeypatch):
     faces = np.array([[106, 75, 44, 50], [468, 60, 88, 100]], dtype=np.float32)
     sample = 0
@@ -91,7 +144,7 @@ def test_tracking_switches_between_two_visible_speakers_after_a_seek(fixture_vid
     monkeypatch.setattr(speaker_track, "_face_patches", patches)
     monkeypatch.setattr(cv2, "FaceDetectorYN", SimpleNamespace(create=lambda *a, **kw: SimpleNamespace(detect=detect)))
 
-    segments = track_active_speaker(fixture_video[0], 500, 2800, tmp_path)
+    segments = track_reframe(fixture_video[0], 500, 2800, tmp_path)
     assert [part.center_x for part in segments] == [.5, .2, .8]
     assert 1100 <= segments[-1].start_ms <= 1800
 
@@ -122,11 +175,11 @@ def test_render_follows_crop_expression_without_snapping(tmp_path):
     assert red_at_center[0] < 30 and red_at_center[1] > 200
 
 
-def test_track_active_speaker_falls_back_to_center_without_faces(tmp_path, fixture_video, monkeypatch):
+def test_track_reframe_falls_back_to_center_without_faces(tmp_path, fixture_video, monkeypatch):
     # Provide a dummy path when no real model exists so test stays offline and deterministic.
     monkeypatch.setenv("CLIPPO_YUNET_MODEL", str(tmp_path / "missing.onnx"))
-    segments = track_active_speaker(fixture_video[0], 0, 2000, tmp_path)
+    segments = track_reframe(fixture_video[0], 0, 2000, tmp_path)
     assert segments == [CropSegment(0, 2000, 0.5)]
-    assert track_active_speaker(fixture_video[0], 0, 2000, tmp_path, fallback_x=1) == [
+    assert track_reframe(fixture_video[0], 0, 2000, tmp_path, fallback_x=1) == [
         CropSegment(0, 2000, 1),
     ]

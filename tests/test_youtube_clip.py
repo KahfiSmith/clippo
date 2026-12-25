@@ -54,7 +54,7 @@ def test_download_command_enforces_no_bypass_and_validates_bounds(tmp_path):
 
 @pytest.mark.parametrize(("layout", "fallback", "anchor"), [
     ("left", "center", 0), ("center", "center", .5), ("right", "center", 1),
-    ("auto", "right", 1), ("auto", "center", .5), ("split-left", "right", .5),
+    ("auto", "right", 1), ("auto", "center", .5), ("person", "left", 0), ("split-left", "right", .5),
 ])
 def test_generation_document_anchors(layout, fallback, anchor):
     options = youtube_generator.GenerateInput(
@@ -90,7 +90,7 @@ def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatc
     payload = {
         "request_id": req_id,
         "clips": [{"name": "Moment 1", "start_ms": 1500, "end_ms": 4500}],
-        "layout": "auto",
+        "layout": "person",
         "speaker_fallback": "left",
         "aspect": "9:16",
         "captions": {"whisper_model": "tiny", "effect": "static", "background_opacity": 0},
@@ -105,7 +105,7 @@ def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatc
         job = db.query(Job).one()
         assert job.kind == "youtube_clip"
         assert job.config["video_id"] == "abcdefghijk"
-        assert job.config["layout"] == "auto"
+        assert job.config["layout"] == "person"
         assert db.query(Export).one().document["layers"][0]["anchor_x"] == 0
         assert job.config["captions"]["whisper_model"] == "tiny"
 

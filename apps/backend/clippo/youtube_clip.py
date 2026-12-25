@@ -222,13 +222,15 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
                         return atlas(painter, actual_duration_ms, directory, heartbeat)
 
             crop_x_expr = None
-            if config.get("layout") == "auto":
-                from .speaker_track import crop_x_expression, track_active_speaker
+            tracking_layout = config.get("layout")
+            if tracking_layout in ("auto", "person"):
+                from .speaker_track import crop_x_expression, track_reframe
 
                 update_lease(engine, claim, stage="tracking", progress_percent=40)
-                segments = track_active_speaker(
+                segments = track_reframe(
                     downloaded, 0, actual_duration_ms, settings.root, heartbeat,
                     fallback_x=document["layers"][0].get("anchor_x", .5),
+                    visual_only=tracking_layout == "person",
                 )
                 crop_x_expr = crop_x_expression(segments)
 

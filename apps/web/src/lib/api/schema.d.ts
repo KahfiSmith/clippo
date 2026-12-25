@@ -1257,7 +1257,7 @@ export interface components {
              * @default center
              * @enum {string}
              */
-            layout: "center" | "left" | "right" | "split-left" | "split-right" | "auto";
+            layout: "center" | "left" | "right" | "split-left" | "split-right" | "auto" | "person";
             /** Speaker Fallback */
             speaker_fallback?: ("center" | "left" | "right") | null;
             /**
@@ -1858,7 +1858,7 @@ export interface components {
              * @default center
              * @enum {string}
              */
-            layout: "center" | "left" | "right" | "split-left" | "split-right" | "auto";
+            layout: "center" | "left" | "right" | "split-left" | "split-right" | "auto" | "person";
             /** Speaker Fallback */
             speaker_fallback?: ("center" | "left" | "right") | null;
             /**

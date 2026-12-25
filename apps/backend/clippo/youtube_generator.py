@@ -20,7 +20,7 @@ from .youtube_clip import MAX_SEGMENT_MS, yt_dlp_path
 from .youtube_heatmap import HeatmapView, find_moments
 
 CropAnchor = Literal["center", "left", "right"]
-Layout = Literal[CropAnchor, "split-left", "split-right", "auto"]
+Layout = Literal[CropAnchor, "split-left", "split-right", "auto", "person"]
 CROP_ANCHOR_X = {"center": .5, "left": 0.0, "right": 1.0}
 TITLE_HEIGHT = .11
 TITLE_TOP = {"top": .08, "center": (1 - TITLE_HEIGHT) / 2, "bottom": .81}
@@ -69,7 +69,7 @@ class YouTubeClipInput(BaseModel):
 
 
 def document_for(values: GenerateInput) -> Document:
-    anchor = (values.speaker_fallback or "center") if values.layout == "auto" else values.layout
+    anchor = (values.speaker_fallback or "center") if values.layout in ("auto", "person") else values.layout
     layers = [Layer(id="video", kind="video", anchor_x=CROP_ANCHOR_X.get(anchor, .5))]
     if values.layout in ("split-left", "split-right"):
         layers[0].h = .75
@@ -222,7 +222,7 @@ def register(api, engine):
                 exports.append(queue_export(
                     db,
                     ExportInput(clip_id=clip.id, expected_revision=clip.revision),
-                    job_config={"layout": values.layout} if values.layout == "auto" else None,
+                    job_config={"layout": values.layout} if values.layout in ("auto", "person") else None,
                 ))
             db.add(ClipGeneration(
                 id=request_id, source_id=source_id, request=payload, export_ids=[item.id for item in exports],

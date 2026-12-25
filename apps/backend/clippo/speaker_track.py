@@ -1,4 +1,4 @@
-"""Automatic active-speaker tracking using OpenCV YuNet ONNX and audio-weighted mouth motion."""
+"""Build horizontal crop paths from face tracking and optional speech cues."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import os
 import time
 import wave
 from dataclasses import dataclass
+from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import URLError
@@ -32,6 +33,8 @@ MERGE_DELTA_X = 0.025
 PAN_MAX_DELTA_X = 0.16
 PAN_MS = 220
 MAX_SEGMENTS = 60
+MAX_PERSON_SEGMENTS = 450
+PERSON_PAN_RATE = .42
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,7 @@ class CropSegment:
     end_ms: int
     center_x: float
     pan_ms: int = 0
+    end_center_x: float | None = None
 
 
 @dataclass
@@ -228,7 +232,39 @@ def choose_speaker_segments(
     return segments
 
 
-def track_active_speaker(
+def choose_person_segments(samples, duration_ms, fallback_x=.5):
+    if not samples:
+        return [CropSegment(0, duration_ms, fallback_x)]
+
+    first = samples[0][1]
+    points = [(0, first, False)]
+    previous_ms, center = samples[0][0], first
+    for at, target, scene_cut in samples[1:]:
+        if at >= duration_ms:
+            break
+        step = (at - previous_ms) / 1000 * PERSON_PAN_RATE
+        center = target if scene_cut else center + max(-step, min(step, (target - center) * .55))
+        points.append((at, center, scene_cut))
+        previous_ms = at
+
+    if len(points) > MAX_PERSON_SEGMENTS:
+        cuts = [index for index, point in enumerate(points[1:-1], 1) if point[2]]
+        if len(cuts) >= MAX_PERSON_SEGMENTS - 2:
+            keep = cuts[::ceil(len(cuts) / (MAX_PERSON_SEGMENTS - 2))]
+        else:
+            stride = ceil((len(points) - 2) / (MAX_PERSON_SEGMENTS - 2 - len(cuts)))
+            keep = sorted(set(cuts).union(range(1, len(points) - 1, stride)))
+        points = [points[0], *(points[index] for index in keep), points[-1]]
+
+    segments = [
+        CropSegment(start, stop, x, end_center_x=None if cut else next_x)
+        for (start, x, _), (stop, next_x, cut) in zip(points, points[1:])
+    ]
+    at, x, _ = points[-1]
+    return [*segments, CropSegment(at, duration_ms, x)]
+
+
+def track_reframe(
     path: Path,
     start_ms: int,
     duration_ms: int,
@@ -236,6 +272,7 @@ def track_active_speaker(
     heartbeat=None,
     *,
     fallback_x: float = .5,
+    visual_only: bool = False,
 ) -> list[CropSegment]:
     """Analyze [start_ms, start_ms + duration_ms] and return horizontal crop focus segments."""
     if duration_ms <= 0:
@@ -245,9 +282,12 @@ def track_active_speaker(
         return [CropSegment(0, duration_ms, fallback_x)]
 
     import cv2
+    from .person_track import PersonTrack
 
-    step_ms = round(1000.0 / SAMPLE_FPS)
-    audio_rms = _audio_rms_series(path, start_ms, duration_ms, step_ms, heartbeat or (lambda: None))
+    step_ms = round(1000 / (12 if visual_only else SAMPLE_FPS))
+    audio_rms = None if visual_only else _audio_rms_series(
+        path, start_ms, duration_ms, step_ms, heartbeat or (lambda: None),
+    )
 
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
@@ -278,6 +318,7 @@ def track_active_speaker(
         tracks: list[_Track] = []
         next_track_id = 1
         choice = _SpeakerChoice()
+        person = PersonTrack() if visual_only else None
         last_center_x = fallback_x
         prev_gray: np.ndarray | None = None
         decisions: list[tuple[int, float, bool]] = []
@@ -315,19 +356,29 @@ def track_active_speaker(
                     tracks.clear()
                     choice = _SpeakerChoice()
                     last_center_x = fallback_x
+                    if person is not None:
+                        person = PersonTrack()
+            previous_gray = None if scene_cut else prev_gray
             prev_gray = gray
 
             _, faces = detector.detect(small)
+            faces = [
+                face for face in faces if face[2] >= max(16, proc_w * .025) and face[3] >= max(16, proc_h * .04)
+            ] if faces is not None else []
+            if person is not None:
+                center = person.observe(gray, previous_gray, faces, rel_ms)
+                if center is not None:
+                    last_center_x = center
+                decisions.append((rel_ms, last_center_x, scene_cut))
+                continue
             bin_idx = min(len(audio_rms) - 1, max(0, rel_ms // step_ms)) if audio_rms is not None else 0
             speech_present = audio_rms is not None and float(audio_rms[bin_idx]) >= .16
 
             tracks = [track for track in tracks if rel_ms - track.last_ms <= FACE_LOSS_MS]
             matched_ids: set[int] = set()
             visible: list[_Track] = []
-            for face in faces if faces is not None else ():
+            for face in faces:
                 fx, fy, fw, fh = (float(v) for v in face[:4])
-                if fw < max(16, proc_w * .025) or fh < max(16, proc_h * .04):
-                    continue
                 cx = (fx + fw / 2.0) / proc_w
                 cy = (fy + fh / 2.0) / proc_h
                 mouth, head = _face_patches(gray, face)
@@ -374,6 +425,8 @@ def track_active_speaker(
     finally:
         cap.release()
 
+    if visual_only:
+        return choose_person_segments(decisions, duration_ms, fallback_x)
     return choose_speaker_segments(decisions, duration_ms, fallback_x=fallback_x)
 
 
@@ -391,13 +444,28 @@ def crop_x_expression(segments: list[CropSegment]) -> str:
     def focus(index: int) -> str:
         segment = segments[index]
         target = clamped(segment.center_x)
+        if segment.end_center_x is not None:
+            end = clamped(segment.end_center_x)
+            if target == end:
+                return str(target)
+            duration = (segment.end_ms - segment.start_ms) / 1000
+            return f"{target}+({end}-{target})*clip((t-{segment.start_ms / 1000:.3f})/{duration:.3f},0,1)"
         if index == 0 or segment.pan_ms <= 0:
             return str(target)
         previous = clamped(segments[index - 1].center_x)
         duration = min(segment.pan_ms, segment.end_ms - segment.start_ms) / 1000
         return f"{previous}+({target}-{previous})*clip((t-{segment.start_ms / 1000:.3f})/{duration:.3f},0,1)"
 
-    expr = focus(len(segments) - 1)
-    for index in range(len(segments) - 2, -1, -1):
-        expr = f"if(lt(t,{segments[index].end_ms / 1000:.3f}),{focus(index)},{expr})"
+    if len(segments) > MAX_SEGMENTS:
+        def tree(start, stop):
+            if stop - start == 1:
+                return focus(start)
+            middle = (start + stop) // 2
+            return f"if(lt(t,{segments[middle - 1].end_ms / 1000:.3f}),{tree(start, middle)},{tree(middle, stop)})"
+
+        expr = tree(0, len(segments))
+    else:
+        expr = focus(len(segments) - 1)
+        for index in range(len(segments) - 2, -1, -1):
+            expr = f"if(lt(t,{segments[index].end_ms / 1000:.3f}),{focus(index)},{expr})"
     return f"clip(iw*({expr})-ow/2,0,iw-ow)"
