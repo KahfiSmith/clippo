@@ -6,10 +6,10 @@ Clippo serves the local API under `/api/v1`. The packaged app uses the API's ori
 | --- | --- | --- |
 | GET | `/session` | Issue a nonce for local mutations |
 | GET, POST | `/projects` | List and create projects |
-| POST | `/projects/youtube` | Create a transcript-first project from a YouTube video link |
+| POST | `/projects/youtube` | Create a project from a YouTube video link |
 | GET, PATCH | `/projects/{id}` | Read or rename an active project |
 | POST | `/projects/{id}/trash`, `/projects/{id}/restore` | Hide or restore a project |
-| DELETE | `/projects/{id}` | Purge a trashed project's managed data after exact-name confirmation |
+| DELETE | `/projects/{id}` | Purge a trashed project using a request body with its exact name. The web app fills in the name after confirmation. |
 | POST | `/projects/{id}/sources/upload?filename=...` | Stream one local video as `application/octet-stream` with `Content-Length` |
 | GET | `/sources/{id}` | Read source metadata, optional import job, and optional YouTube URL |
 | POST | `/sources/{id}/clips` | Create a manual clip |
@@ -29,8 +29,11 @@ Send `{"url":"https://youtu.be/abcdefghijk","name":"Interview"}` to `POST /proje
 
 A YouTube project supports timed transcript import and ranking as soon as it is created. Timestamp review opens the original watch page at the candidate start. When media is absent, Clippo bounds transcript imports to four hours and ranks within the selected transcript's cue coverage from source time zero.
 
-- `GET /sources/{id}/youtube/moments?seconds=45` requests public Most Replayed timing metadata and returns ranked, deduplicated ranges. The status distinguishes available moments, missing markers, and an unreachable metadata source.
-- `POST /sources/{id}/youtube/generate` takes a request UUID, selected trim ranges, layout, and optional caption style. It commits the editor documents and export jobs in one transaction. Repeating a request UUID with the same input returns the existing export jobs. The endpoint validates all ranges and any selected caption transcript against the attached source.
+- `GET /sources/{id}/youtube/moments?seconds=45&padding=0&limit=10` requests public Most Replayed timing metadata and returns ranked, deduplicated ranges and optional video details. The status distinguishes available moments, missing markers, and an unreachable metadata source.
+- `POST /sources/{id}/youtube/clips` queues segment downloads and MP4 rendering via `yt-dlp`. Each request takes 1–10 ranges, each between 100 ms and 10 minutes. For captions, supply a project transcript ID or choose a `whisper_model` for local transcription of the downloaded segment.
+- `POST /sources/{id}/youtube/generate` renders ranges against an attached local MP4. `POST /sources/{id}/generate` is the equivalent endpoint for a local source without a YouTube reference. Both validate the ranges and caption transcript against the source.
+
+The generation endpoints take a `request_id` UUID, `clips`, and optional `layout`, `aspect`, `speaker_fallback`, `captions`, and `title_overlay`. Supported layouts are `center`, `left`, `right`, `split-left`, `split-right`, and `auto`. The `auto` layout follows the active speaker, with `speaker_fallback` selecting the initial crop. Reusing the same UUID, source, and input returns the original export receipts. Changing the input with the same UUID returns `409`.
 
 Use the standard source upload route with `matched_reference=true` to attach an authorized MP4 with matching timing. The upload retains the source ID and its existing transcript versions and analysis results. The worker checks that all imported cues fit within the file's duration before publishing the local preview. A failed attachment can be replaced using the same route. Candidate acceptance, local transcription, and editing require a playable local source.
 
@@ -42,6 +45,8 @@ Use the standard source upload route with `matched_reference=true` to attach an 
 | GET | `/sources/{id}/transcripts` | List versions newest first using `offset` and `limit`. |
 | GET | `/transcripts/{id}/segments` | Page cues in source order. |
 | GET | `/transcripts/{id}/segments/{ordinal}/words` | Page words and their `provided` or `estimated` timing labels. |
+| GET | `/providers/asr` | List available Whisper model names and the active local model configuration. |
+| POST | `/sources/{id}/transcribe` | Queue transcription for a ready source with audio. Accepts an optional model name. |
 
 The import returns `201` for a new version or `200` for a matching existing version. A local-file source whose preview is unready returns `409`. The parser reports malformed content or out-of-range times as `422`. All list responses use `items` and a nullable `next_offset`. Cue and word ordinals start at zero.
 
@@ -57,11 +62,13 @@ See [the M2 spec](specs/m2-transcript-import/01-spec.md) for the Clippo JSON sch
 
 - `GET|PUT /clips/{id}/document` reads or saves a complete editor document with an expected revision. Manual trim clients can continue using `/clips/{id}/editor`.
 - `GET /clips/{id}/caption-frame` returns the shared raster layer for a saved frame. `GET /clips/{id}/caption-file` downloads plain text captions.
+- `GET /library/fonts` lists the bundled and uploaded fonts. `POST /library/fonts` uploads a TTF or OTF. `GET /library/{id}/content` serves the font bytes used by preview. The Animotion preset uses the `animotion` caption effect with editable font and colors.
 - `/templates` provides CRUD, JSON and portable asset bundles, and batch application. An apply request can preview the result before saving it. `POST /templates/{id}/preview-frame` provides a rendered PNG for one proposed clip.
 - `POST /exports/batch` captures the requested clip revisions and places independent jobs in the persistent queue.
 - `GET /jobs/events` streams activity snapshots with encoder progress. `GET /worker/status` reports the worker heartbeat. `POST /jobs/{id}/cancel` and `POST /jobs/{id}/retry` control eligible jobs.
 - `GET /diagnostics` reports local capabilities. `GET|POST /storage/cleanup` previews and removes eligible orphan renders using a matching preview stamp.
 - `GET /sources/{id}/storyboard` serves the cached timeline contact sheet generated from the source proxy.
+- `GET|PUT /settings/export-folder` reads or sets the destination and auto-save preference. `POST /exports/{id}/save` copies a completed export to that destination.
 
 Regenerate the TypeScript contract after changing API schemas.
 
