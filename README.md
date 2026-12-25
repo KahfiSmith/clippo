@@ -20,6 +20,8 @@ Switch to **Local MP4** to import a recording and make a clip. Enter its start a
 
 Clippo names new records from the video ID or local filename. Open **Projects** to revisit or rename them.
 
+Use **Follow speaker** to reframe a landscape source around the visible speaker during export. The tracker estimates who is speaking from mouth movement and audio activity. Choose **Center**, **Left**, or **Right** as the fallback while tracking is on, or as a fixed crop while it is off. The split layouts keep the gameplay and facecam framing fixed.
+
 ## Optional providers
 
 For automatic subtitles, `./scripts/dev.sh` installs the locked `faster-whisper` extra. Choose a Whisper model (`tiny`, `base`, `small`, `medium`, or `large-v3`) in the Clipper workspace; Faster Whisper auto-detects the language and downloads the selected model into the local Hugging Face cache on first use. To run strictly offline with a pre-downloaded CTranslate2 model directory (containing `model.bin`, `tokenizer.json`, and `config.json`), set `CLIPPO_ASR_MODEL` before starting the launcher. [Faster Whisper documentation](https://github.com/SYSTRAN/faster-whisper)

@@ -310,6 +310,7 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         page.set_default_timeout(20_000)
         page.route("https://i.ytimg.com/**", lambda intercepted: intercepted.abort())
         page.goto(url)
+        expect(page.get_by_role("switch", name="Follow speaker")).to_be_checked()
         page.get_by_role("button", name="Font & auto subtitles").click()
         expect(page.get_by_label("Video file")).to_be_focused()
         expect(page.get_by_label("Stroke width (px)")).to_be_visible()
@@ -323,6 +324,15 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         page.get_by_label("Start time").fill("0.5")
         page.get_by_label("End time").fill("2.9")
         page.get_by_role("button", name="Add moment").click()
+        follow = page.get_by_role("switch", name="Follow speaker")
+        expect(follow).to_be_checked()
+        page.get_by_label("Crop", exact=True).select_option("right")
+        follow.click()
+        expect(follow).not_to_be_checked()
+        expect(page.get_by_label("Crop", exact=True)).to_have_value("right")
+        follow.click()
+        expect(page.get_by_label("Crop", exact=True)).to_have_value("right")
+        follow.click()
         page.get_by_label("Stroke width (px)").fill("4")
         page.get_by_label("Stroke color").fill("#302040")
         page.get_by_role("button", name="Generate clips").click()
@@ -336,5 +346,6 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         clip = exported["clips"][0]
         document = client.get(f"/api/v1/clips/{clip['id']}/document").json()["document"]
         assert document["aspect"] == "1:1"
+        assert document["layers"][0]["anchor_x"] == 1
         assert document["captions"] is None
         browser.close()
