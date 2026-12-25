@@ -231,6 +231,9 @@ def work_once(engine: Engine, settings: Settings) -> bool:
         elif claim.kind == "transcribe":
             from .providers import process_transcription
             process_transcription(engine, settings, claim, update_lease, require_lease)
+        elif claim.kind == "youtube_clip":
+            from .youtube_clip import process_youtube_clip
+            process_youtube_clip(engine, settings, claim, update_lease, require_lease)
         elif claim.kind in ("import", "render"):
             run_job(engine, settings, claim)
         else:

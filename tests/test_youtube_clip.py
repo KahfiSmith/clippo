@@ -1,0 +1,150 @@
+"""Tests for YouTube segment clip enqueueing, validation, and worker pipeline."""
+
+import json
+import shutil
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from clippo import providers, youtube_clip, youtube_generator
+from clippo.api import create_app
+from clippo.db import Export, Job, open_engine
+from clippo.media import MediaError
+from clippo.storage import Settings
+from clippo.worker import claim_job, require_lease, update_lease
+
+from test_m1 import ffmpeg, fixture_video
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _setup_youtube(tmp_path: Path, monkeypatch):
+    settings = Settings(tmp_path / "storage", ROOT / "apps/web/build")
+    monkeypatch.setenv("CLIPPO_STORAGE", str(settings.root))
+    config = Config(ROOT / "apps/backend/alembic.ini")
+    command.upgrade(config, "head")
+    app = create_app(settings)
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
+    token = client.get("/api/v1/session").json()["nonce"]
+    auth = {"Origin": "http://127.0.0.1:8765", "X-Clippo-Nonce": token}
+    project = client.post("/api/v1/projects/youtube", json={"url": "https://youtu.be/abcdefghijk"}, headers=auth).json()
+    source_id = client.get(f"/api/v1/projects/{project['id']}").json()["source"]["id"]
+    return settings, open_engine(settings), client, auth, project["id"], source_id
+
+
+def test_download_command_enforces_no_bypass_and_validates_bounds(tmp_path):
+    cmd = youtube_clip.download_command("/usr/bin/yt-dlp", "abcdefghijk", 10_000, 25_000, tmp_path / "seg.mp4", "bv*+ba/b")
+    assert "--no-playlist" in cmd
+    assert "--no-cookies-from-browser" in cmd
+    assert "--remote-components" in cmd
+    assert "ejs:github" in cmd
+    assert "https://www.youtube.com/watch?v=abcdefghijk" in cmd
+    assert "*10.000-25.000" in cmd
+
+    with pytest.raises(MediaError, match="Invalid YouTube video ID"):
+        youtube_clip.download_segment("../bad", 0, 1000, tmp_path / "seg.mp4", lambda: None, binary="/usr/bin/yt-dlp")
+    with pytest.raises(MediaError, match="10 minutes"):
+        youtube_clip.download_segment("abcdefghijk", 0, 11 * 60 * 1000, tmp_path / "seg.mp4", lambda: None, binary="/usr/bin/yt-dlp")
+
+
+def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatch):
+    _, engine, client, auth, _, source_id = _setup_youtube(tmp_path, monkeypatch)
+    monkeypatch.setattr(youtube_generator, "yt_dlp_path", lambda: "/usr/bin/yt-dlp")
+    monkeypatch.setattr(youtube_generator, "asr_available", lambda: True)
+    monkeypatch.delenv("CLIPPO_ASR_MODEL", raising=False)
+
+    too_long = client.post(f"/api/v1/sources/{source_id}/youtube/clips", headers=auth, json={
+        "request_id": str(uuid4()),
+        "clips": [{"name": "Long", "start_ms": 0, "end_ms": 11 * 60 * 1000}],
+    })
+    assert too_long.status_code == 422
+
+    bad_model = client.post(f"/api/v1/sources/{source_id}/youtube/clips", headers=auth, json={
+        "request_id": str(uuid4()),
+        "clips": [{"name": "Clip", "start_ms": 1000, "end_ms": 5000}],
+        "captions": {"whisper_model": "../escape"},
+    })
+    assert bad_model.status_code == 422
+    assert bad_model.json()["code"] == "invalid_model"
+
+    req_id = str(uuid4())
+    payload = {
+        "request_id": req_id,
+        "clips": [{"name": "Moment 1", "start_ms": 1500, "end_ms": 4500}],
+        "layout": "center",
+        "aspect": "9:16",
+        "captions": {"whisper_model": "tiny", "effect": "static", "background_opacity": 0},
+    }
+    first = client.post(f"/api/v1/sources/{source_id}/youtube/clips", headers=auth, json=payload)
+    assert first.status_code == 202, first.text
+    retry = client.post(f"/api/v1/sources/{source_id}/youtube/clips", headers=auth, json=payload)
+    assert retry.status_code == 202
+    assert retry.json()[0]["id"] == first.json()[0]["id"]
+
+    with Session(engine) as db:
+        job = db.query(Job).one()
+        assert job.kind == "youtube_clip"
+        assert job.config["video_id"] == "abcdefghijk"
+        assert job.config["captions"]["whisper_model"] == "tiny"
+
+
+def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, monkeypatch, fixture_video):
+    settings, engine, client, auth, project_id, source_id = _setup_youtube(tmp_path, monkeypatch)
+    monkeypatch.setattr(youtube_generator, "yt_dlp_path", lambda: "/usr/bin/yt-dlp")
+    monkeypatch.setattr(youtube_generator, "asr_available", lambda: True)
+    monkeypatch.setattr(youtube_clip, "asr_available", lambda: True)
+    monkeypatch.delenv("CLIPPO_ASR_MODEL", raising=False)
+
+    sample = tmp_path / "with-audio.mp4"
+    ffmpeg(
+        "-i", str(fixture_video[0]),
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+        "-map", "0:v:0", "-map", "1:a:0", "-shortest",
+        "-c:v", "copy", "-c:a", "aac", str(sample),
+    )
+
+    def fake_download(video_id, start_ms, end_ms, output, heartbeat, **kwargs):
+        assert video_id == "abcdefghijk"
+        shutil.copyfile(sample, output)
+        return output
+
+    def fake_run_media(args, heartbeat, timeout):
+        assert "clippo.asr_engine" in args
+        assert args[-2] == "tiny"
+        return json.dumps({
+            "schema_version": 1,
+            "segments": [{
+                "start_ms": 200,
+                "end_ms": 1400,
+                "words": [{"text": "hello", "start_ms": 200, "end_ms": 1400}],
+            }],
+        }).encode()
+
+    monkeypatch.setattr(youtube_clip, "download_segment", fake_download)
+    monkeypatch.setattr(youtube_clip, "run_media", fake_run_media)
+
+    response = client.post(f"/api/v1/sources/{source_id}/youtube/clips", headers=auth, json={
+        "request_id": str(uuid4()),
+        "clips": [{"name": "YT clip", "start_ms": 1000, "end_ms": 4000}],
+        "layout": "center",
+        "aspect": "9:16",
+        "captions": {"whisper_model": "tiny", "effect": "static", "background_opacity": 40},
+    })
+    assert response.status_code == 202, response.text
+
+    claim = claim_job(engine)
+    assert claim.kind == "youtube_clip"
+    youtube_clip.process_youtube_clip(engine, settings, claim, update_lease, require_lease)
+
+    project = client.get(f"/api/v1/projects/{project_id}").json()
+    export = project["exports"][0]
+    assert export["job"]["state"] == "succeeded"
+    assert export["asset_id"] is not None
+    downloaded = client.get(f"/api/v1/assets/{export['asset_id']}/content?download=true")
+    assert downloaded.status_code == 200
+    assert len(downloaded.content) > 1000

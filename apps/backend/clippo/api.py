@@ -154,7 +154,7 @@ def check_revision(clip: Clip, expected_revision: int) -> None:
         raise ApiError(409, "revision_conflict", "The clip changed. Reload it before editing or exporting.")
 
 
-def queue_export(db: Session, values: c.ExportInput) -> c.ExportView:
+def queue_export(db: Session, values: c.ExportInput, *, job_config: dict | None = None) -> c.ExportView:
     clip = required(db, Clip, values.clip_id)
     live_project(db, required(db, Source, clip.source_id).project_id)
     check_revision(clip, values.expected_revision)
@@ -164,7 +164,7 @@ def queue_export(db: Session, values: c.ExportInput) -> c.ExportView:
     ))
     if existing:
         return export_view(db, existing)
-    job = Job(source_id=clip.source_id, kind="render")
+    job = Job(source_id=clip.source_id, kind="render", config=job_config)
     db.add(job)
     db.flush()
     item = Export(
