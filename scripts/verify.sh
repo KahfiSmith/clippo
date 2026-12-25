@@ -6,7 +6,7 @@ if [[ -z "${CLIPPO_TEST_CHROME:-}" ]] && ! command -v google-chrome >/dev/null &
   echo "Install Chrome or Chromium, or set CLIPPO_TEST_CHROME for the browser verification." >&2
   exit 1
 fi
-uv sync --locked --project apps/backend
+uv sync --locked --project apps/backend --extra asr
 pnpm --dir apps/web install --frozen-lockfile
 uv run --locked --project apps/backend python -c 'import json; from clippo.api import app; print(json.dumps(app.openapi()))' > out/verify-openapi.json
 pnpm --dir apps/web exec openapi-typescript "$PWD/out/verify-openapi.json" -o "$PWD/out/verify-schema.d.ts"
