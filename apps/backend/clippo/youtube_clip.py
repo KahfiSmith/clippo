@@ -225,7 +225,10 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
                 from .speaker_track import crop_x_expression, track_active_speaker
 
                 update_lease(engine, claim, stage="tracking", progress_percent=40)
-                segments = track_active_speaker(downloaded, 0, actual_duration_ms, settings.root, heartbeat)
+                segments = track_active_speaker(
+                    downloaded, 0, actual_duration_ms, settings.root, heartbeat,
+                    fallback_x=document["layers"][0].get("anchor_x", .5),
+                )
                 crop_x_expr = crop_x_expression(segments)
 
             update_lease(engine, claim, stage="encoding", progress_percent=45)

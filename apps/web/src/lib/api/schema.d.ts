@@ -1257,7 +1257,9 @@ export interface components {
              * @default center
              * @enum {string}
              */
-            layout: "center" | "split-left" | "split-right" | "auto";
+            layout: "center" | "left" | "right" | "split-left" | "split-right" | "auto";
+            /** Speaker Fallback */
+            speaker_fallback?: ("center" | "left" | "right") | null;
             /**
              * Aspect
              * @default 9:16
@@ -1856,7 +1858,9 @@ export interface components {
              * @default center
              * @enum {string}
              */
-            layout: "center" | "split-left" | "split-right" | "auto";
+            layout: "center" | "left" | "right" | "split-left" | "split-right" | "auto";
+            /** Speaker Fallback */
+            speaker_fallback?: ("center" | "left" | "right") | null;
             /**
              * Aspect
              * @default 9:16

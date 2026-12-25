@@ -191,7 +191,10 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                 from .speaker_track import crop_x_expression, track_active_speaker
 
                 update_lease(engine, claim, stage="tracking")
-                segments = track_active_speaker(source_path, start_ms, duration_ms, settings.root, heartbeat)
+                segments = track_active_speaker(
+                    source_path, start_ms, duration_ms, settings.root, heartbeat,
+                    fallback_x=document["layers"][0].get("anchor_x", .5),
+                )
                 crop_x_expr = crop_x_expression(segments)
 
             render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths, track, resolution, report=report, crop_x_expr=crop_x_expr)

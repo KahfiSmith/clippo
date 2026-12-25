@@ -52,6 +52,20 @@ def test_download_command_enforces_no_bypass_and_validates_bounds(tmp_path):
         youtube_clip.download_segment("abcdefghijk", 0, 11 * 60 * 1000, tmp_path / "seg.mp4", lambda: None, binary="/usr/bin/yt-dlp")
 
 
+@pytest.mark.parametrize(("layout", "fallback", "anchor"), [
+    ("left", "center", 0), ("center", "center", .5), ("right", "center", 1),
+    ("auto", "right", 1), ("auto", "center", .5), ("split-left", "right", .5),
+])
+def test_generation_document_anchors(layout, fallback, anchor):
+    options = youtube_generator.GenerateInput(
+        request_id=uuid4(), clips=[{"name": "Framing", "start_ms": 0, "end_ms": 2000}],
+        layout=layout, speaker_fallback=fallback,
+    )
+    document = youtube_generator.document_for(options)
+    assert document.layers[0].anchor_x == anchor
+    assert len(document.layers) == (2 if layout == "split-left" else 1)
+
+
 def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatch):
     _, engine, client, auth, _, source_id = _setup_youtube(tmp_path, monkeypatch)
     monkeypatch.setattr(youtube_generator, "yt_dlp_path", lambda: "/usr/bin/yt-dlp")
@@ -76,7 +90,8 @@ def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatc
     payload = {
         "request_id": req_id,
         "clips": [{"name": "Moment 1", "start_ms": 1500, "end_ms": 4500}],
-        "layout": "center",
+        "layout": "auto",
+        "speaker_fallback": "left",
         "aspect": "9:16",
         "captions": {"whisper_model": "tiny", "effect": "static", "background_opacity": 0},
     }
@@ -90,6 +105,8 @@ def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatc
         job = db.query(Job).one()
         assert job.kind == "youtube_clip"
         assert job.config["video_id"] == "abcdefghijk"
+        assert job.config["layout"] == "auto"
+        assert db.query(Export).one().document["layers"][0]["anchor_x"] == 0
         assert job.config["captions"]["whisper_model"] == "tiny"
 
 

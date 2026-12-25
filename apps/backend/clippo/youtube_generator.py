@@ -18,7 +18,9 @@ from .providers import asr_available, resolve_model
 from .youtube_clip import MAX_SEGMENT_MS, yt_dlp_path
 from .youtube_heatmap import HeatmapView, find_moments
 
-Layout = Literal["center", "split-left", "split-right", "auto"]
+CropAnchor = Literal["center", "left", "right"]
+Layout = Literal[CropAnchor, "split-left", "split-right", "auto"]
+CROP_ANCHOR_X = {"center": .5, "left": 0.0, "right": 1.0}
 TITLE_HEIGHT = .11
 TITLE_TOP = {"top": .08, "center": (1 - TITLE_HEIGHT) / 2, "bottom": .81}
 
@@ -33,6 +35,7 @@ class GenerateInput(BaseModel):
     request_id: UUID
     clips: list[TrimInput] = Field(min_length=1, max_length=10)
     layout: Layout = "center"
+    speaker_fallback: CropAnchor | None = None
     aspect: Aspect = "9:16"
     captions: CaptionStyle | None = None
     title_overlay: TitleOverlay | None = None
@@ -58,13 +61,15 @@ class YouTubeClipInput(BaseModel):
     request_id: UUID
     clips: list[TrimInput] = Field(min_length=1, max_length=10)
     layout: Layout = "center"
+    speaker_fallback: CropAnchor | None = None
     aspect: Aspect = "9:16"
     captions: YouTubeCaptionOptions | None = None
     title_overlay: TitleOverlay | None = None
 
 
 def document_for(values: GenerateInput) -> Document:
-    layers = [Layer(id="video", kind="video")]
+    anchor = (values.speaker_fallback or "center") if values.layout == "auto" else values.layout
+    layers = [Layer(id="video", kind="video", anchor_x=CROP_ANCHOR_X.get(anchor, .5))]
     if values.layout in ("split-left", "split-right"):
         layers[0].h = .75
         layers.append(Layer(
@@ -145,6 +150,7 @@ def register(api, engine):
 
             document = document_for(GenerateInput(
                 request_id=values.request_id, clips=values.clips, layout=values.layout,
+                speaker_fallback=values.speaker_fallback,
                 aspect=values.aspect, captions=None, title_overlay=values.title_overlay,
             ))
             exports = []
