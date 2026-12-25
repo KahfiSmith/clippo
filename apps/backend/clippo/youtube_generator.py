@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session
 
 from .captions import CaptionStyle, Effect as CaptionEffect, HexColor
 from .contracts import ExportInput, ExportView, Name, TrimInput
-from .db import Clip, ClipGeneration, EditorRevision, Export, Job, LibraryAsset, Source, Transcript, YouTubeSource
+from .db import Clip, ClipGeneration, EditorRevision, Export, Job, Source, Transcript, YouTubeSource
 from .editor import Aspect, Document, Layer, validate_document
+from .library_fonts import get_font
 from .media import MAX_DURATION_MS
 from .project_admin import live_project
 from .providers import asr_available, resolve_model
@@ -140,8 +141,7 @@ def register(api, engine):
 
             if caption_payload:
                 if font_id := caption_payload.get("font_id"):
-                    asset = db.get(LibraryAsset, font_id)
-                    if asset is None or asset.kind != "fonts":
+                    if get_font(db, font_id) is None:
                         raise ApiError(422, "invalid_font", "Choose a font uploaded to Clippo's library.")
                 if transcript_id := caption_payload.get("transcript_id"):
                     transcript = db.get(Transcript, transcript_id)

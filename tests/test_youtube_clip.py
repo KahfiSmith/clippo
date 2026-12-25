@@ -150,7 +150,10 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
         "clips": [{"name": "YT clip", "start_ms": 1000, "end_ms": 4000}],
         "layout": "center",
         "aspect": "9:16",
-        "captions": {"whisper_model": "tiny", "effect": "static", "background_opacity": 40},
+        "captions": {
+            "whisper_model": "tiny", "effect": "animotion", "font_id": "builtin-fredoka-bold",
+            "fill": "#FFF9ED", "active": "#FF704D", "stroke": "#1E1B18", "stroke_width": 6,
+        },
     })
     assert response.status_code == 202, response.text
 

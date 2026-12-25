@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .captions import CaptionStyle
 from .contracts import ClipView, EditInput
 from .db import Clip, EditorRevision, LibraryAsset, Source, Transcript, new_id
+from .library_fonts import get_font, library_path
 
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 Aspect = Literal["9:16", "16:9", "1:1", "4:5"]
@@ -111,8 +112,8 @@ def assets_for(db, document):
         assets[id] = item
     if document.captions and document.captions.font_id:
         id = document.captions.font_id
-        font = db.get(LibraryAsset, id)
-        if font is None or font.kind != "fonts":
+        font = get_font(db, id)
+        if font is None:
             raise ValueError("The selected caption font is unavailable.")
         assets[id] = font
     return assets
@@ -189,8 +190,8 @@ def register(api, engine, settings):
     @api.get("/library/{id}/content", response_class=FileResponse)
     def library_asset(id: str):
         with Session(engine) as db:
-            item = required(db, LibraryAsset, id)
-            path = settings.media_path(item.kind, item.id, item.suffix)
+            item = get_font(db, id) or required(db, LibraryAsset, id)
+            path = library_path(settings, item)
             if not path.is_file():
                 raise ApiError(404, "asset_missing", "This library item is missing from local storage.")
             return FileResponse(path, media_type="image/png" if item.kind == "images" else

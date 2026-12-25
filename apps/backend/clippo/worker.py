@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from .contracts import MediaFacts
 from .db import Asset, Export, Job, Source, new_id, open_engine
+from .library_fonts import library_path
 from .media import MediaError, probe, transcode, validate_output
 from .storage import Settings, StorageError
 from .worker_health import mark_present
@@ -173,7 +174,7 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
             from .editor_render import render
             paths = {}
             for id, asset in library.items():
-                path = settings.media_path(asset.kind, id, asset.suffix)
+                path = library_path(settings, asset)
                 if not path.is_file() or file_hash(path, heartbeat) != asset.sha256:
                     raise MediaError("An editor asset is missing or has changed.")
                 paths[id] = path
