@@ -32,7 +32,7 @@ flowchart LR
 
 1. A project stores a canonical watch URL and video ID. The heatmap endpoint parses timing markers and video metadata from the public watch page.
 2. Generation creates a job and a revision snapshot for each range. The worker downloads the selected segment into temporary storage, probes it, and optionally transcribes it locally.
-3. The worker applies the chosen crop, title, and captions and publishes a verified MP4 through the same export library. Follow speaker uses YuNet faces and audio-gated mouth motion to calculate a horizontal crop path. A fixed crop keeps the selected anchor for the entire clip.
+3. The worker applies the chosen crop, title, and captions and publishes a verified MP4 through the same export library. Follow speaker uses YuNet faces and audio-gated mouth motion. Follow person combines the face detector with optical flow across the face and upper torso, then interpolates a rate-limited horizontal crop path. A fixed crop keeps the selected anchor for the entire clip.
 
 ## Milestones
 

@@ -11,7 +11,8 @@
   type ReviewMoment = Range & { score?: number };
   type Generation = Omit<Schema['GenerateInput'], 'request_id'>;
   type Layout = NonNullable<Generation['layout']>;
-  type ManualLayout = Exclude<Layout, 'auto'>;
+  type TrackingMode = Extract<Layout, 'auto' | 'person'>;
+  type ManualLayout = Exclude<Layout, TrackingMode>;
   type Aspect = NonNullable<Generation['aspect']>;
   type Effect = NonNullable<Generation['captions']>['effect'];
   type Title = NonNullable<Generation['title_overlay']>;
@@ -23,7 +24,7 @@
     fontId: string; color: string; size: number; effect?: Effect; pending?: { payload: string; id: string };
     title?: Title; subtitlePosition?: Position; subtitleOpacity?: number;
     aspect?: Aspect; padding?: number; limit?: number; stroke?: string; strokeWidth?: number;
-    whisperModel?: string; followSpeaker?: boolean; activeColor?: string;
+    whisperModel?: string; followSpeaker?: boolean; trackingMode?: TrackingMode; activeColor?: string;
   };
 
   let {
@@ -49,7 +50,8 @@
   let picked = $state<string[]>([]);
   let seconds = $state(45);
   let layout = $state<ManualLayout>('center');
-  let followSpeaker = $state(true);
+  let autoFraming = $state(true);
+  let trackingMode = $state<TrackingMode>('auto');
   let aspect = $state<Aspect>('9:16');
   let padding = $state(0);
   let limit = $state(10);
@@ -89,7 +91,7 @@
   const selected = $derived(moments.filter((item) => picked.includes(key(item))));
   const outside = $derived(mediaReady && selected.some((item) => item.end_ms > mediaDuration));
   const split = $derived(layout === 'split-left' || layout === 'split-right');
-  const tracking = $derived(followSpeaker && !split);
+  const tracking = $derived(autoFraming && !split);
   const captionY = $derived(captionEffect === 'animotion' && subtitlePosition === 'bottom'
     ? animotion.y : subtitleY[subtitlePosition]);
   const versions = $derived(transcript && !transcripts.some((item) => item.id === transcript.id)
@@ -109,8 +111,9 @@
       if (saved) {
         const draft = JSON.parse(saved) as Draft;
         ({ moments, picked, seconds, captionMode, fontId, color, size, pending } = draft);
-        layout = draft.layout === 'auto' ? 'center' : draft.layout;
-        followSpeaker = draft.followSpeaker ?? draft.layout === 'auto';
+        layout = draft.layout === 'auto' || draft.layout === 'person' ? 'center' : draft.layout;
+        autoFraming = draft.followSpeaker ?? draft.layout === 'auto';
+        trackingMode = draft.trackingMode ?? 'auto';
         video = draft.video;
         captionEffect = draft.effect ?? 'static';
         activeColor = draft.activeColor ?? '#F9DE68';
@@ -162,7 +165,8 @@
     if (!restored || !sourceId) return;
     const draft: Draft = {
       moments, video, picked, seconds, layout, captionMode, fontId, color, size, effect: captionEffect, pending,
-      title, subtitlePosition, subtitleOpacity, aspect, padding, limit, stroke, strokeWidth, whisperModel, followSpeaker, activeColor
+      title, subtitlePosition, subtitleOpacity, aspect, padding, limit, stroke, strokeWidth, whisperModel,
+      followSpeaker: autoFraming, trackingMode, activeColor
     };
     try { sessionStorage.setItem(`clippo-generator-${sourceId}`, JSON.stringify(draft)); } catch { /* Optional draft. */ }
   });
@@ -327,7 +331,7 @@
         name: `${name} ${index + 1}`, start_ms, end_ms
       }));
       const baseTitle = title.text.trim() ? { ...title, text: title.text.trim() } : null;
-      const crop: Pick<Generation, 'layout' | 'speaker_fallback'> = tracking ? { layout: 'auto' } : { layout };
+      const crop: Pick<Generation, 'layout' | 'speaker_fallback'> = tracking ? { layout: trackingMode } : { layout };
       if (tracking && (layout === 'left' || layout === 'right')) crop.speaker_fallback = layout;
       const captionBase = {
         font_id: fontId || null, fill: color, size,
@@ -549,13 +553,21 @@
           <option value="split-right">Split · right facecam</option>
         </select>
         <button type="button" class="button compact speaker-toggle" role="switch" aria-checked={tracking}
-          aria-label="Follow speaker" aria-describedby="generator-crop-help" disabled={!!busy || split}
-          onclick={() => { followSpeaker = !followSpeaker; }}>
-          <span>Follow speaker</span><span aria-hidden="true">{tracking ? 'On' : 'Off'}</span>
+          aria-label="Auto framing" aria-describedby="generator-crop-help" disabled={!!busy || split}
+          onclick={() => { autoFraming = !autoFraming; }}>
+          <span>Auto framing</span><span aria-hidden="true">{tracking ? 'On' : 'Off'}</span>
         </button>
+        {#if tracking}
+          <label for="generator-tracking-mode">Tracking mode</label>
+          <select id="generator-tracking-mode" bind:value={trackingMode} disabled={!!busy}>
+            <option value="auto">Follow speaker</option>
+            <option value="person">Follow person</option>
+          </select>
+        {/if}
         <span id="generator-crop-help" class="field-help">
-          {split ? 'Split puts gameplay above the facecam.' : followSpeaker
-            ? 'Tracks the speaking face. Uses the selected crop until a face can be selected.'
+          {split ? 'Split puts gameplay above the facecam.' : autoFraming
+            ? (trackingMode === 'person' ? 'Follows one person by visual movement.' : 'Switches focus between visible speakers.')
+              + ' Uses the selected crop until a face is found.'
             : 'Keeps the crop fixed for the whole clip.'}
         </span>
       </div>

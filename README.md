@@ -24,7 +24,7 @@ In **Subtitle styling**, choose **Animotion** to start with Fredoka Bold, cream 
 
 Clippo names new records from the video ID or local filename. Open **Projects** to revisit or rename them.
 
-Use **Follow speaker** to reframe a landscape source around the visible speaker during export. The tracker estimates who is speaking from mouth movement and audio activity. Choose **Center**, **Left**, or **Right** as the fallback while tracking is on, or as a fixed crop while it is off. The split layouts keep the gameplay and facecam framing fixed.
+Use **Auto framing** to reframe a landscape source during export. **Follow speaker** estimates who is speaking from mouth movement and audio activity. **Follow person** starts with the largest visible face in the shot, then follows that person using visual motion and can keep moving through a brief missed detection. Choose **Center**, **Left**, or **Right** as the fallback while auto framing is on, or as a fixed crop while it is off. The split layouts keep the gameplay and facecam framing fixed.
 
 Use **Settings → Export folder** to save a copy of finished clips to a folder on this machine. Set an absolute path and choose whether Clippo saves each completed clip automatically.
 
