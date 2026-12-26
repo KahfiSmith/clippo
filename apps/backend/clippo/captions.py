@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .db import Clip, LibraryAsset, Transcript, TranscriptSegment, TranscriptWord
-from .library_fonts import BUILTIN_FONTS, get_font, library_path
+from .library_fonts import BUILTIN_FONTS, get_font, library_path, local_fonts
 
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 WordKey = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,5}\.[0-9]{1,5}$")]
@@ -227,7 +227,8 @@ def register(api, engine, settings):
         with Session(engine) as db:
             rows = db.scalars(select(LibraryAsset).filter_by(kind="fonts").order_by(LibraryAsset.name))
             bundled = [LibraryView(id=id, name=spec[0], kind="fonts") for id, spec in BUILTIN_FONTS.items()]
-            return [*bundled, *(LibraryView.model_validate(item) for item in rows)]
+            dropped = [LibraryView(id=id, name=spec[0], kind="fonts") for id, spec in local_fonts().items()]
+            return [*bundled, *dropped, *(LibraryView.model_validate(item) for item in rows)]
 
     def save_font(data, name):
         if bytes(data[:4]) not in (b"OTTO", b"\x00\x01\x00\x00"):
