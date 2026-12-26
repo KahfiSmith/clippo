@@ -52,6 +52,34 @@ def test_download_command_enforces_no_bypass_and_validates_bounds(tmp_path):
         youtube_clip.download_segment("abcdefghijk", 0, 11 * 60 * 1000, tmp_path / "seg.mp4", lambda: None, binary="/usr/bin/yt-dlp")
 
 
+@pytest.mark.parametrize(("errors", "message"), [
+    ([b"ERROR: Sign in to confirm your age"], "requires sign-in"),
+    ([b"ERROR: You have requested downloading the video partially, but ffmpeg is not installed"], "installed yt-dlp and FFmpeg"),
+    ([b"HTTP Error 429: Too Many Requests"], "rate limiting"),
+    ([b"HTTP Error 403: Forbidden", b"Requested format is not available"], "HTTP 403"),
+    ([b"page fetch failed", b"Connection reset by peer"], "Check your network"),
+])
+def test_download_reports_useful_failure_and_cleans_partials(tmp_path, monkeypatch, caplog, errors, message):
+    caplog.set_level("INFO", logger=youtube_clip.__name__)
+    attempts = []
+    output = tmp_path / "segment.mp4"
+
+    def run_download(cmd, deadline, heartbeat):
+        candidate = Path(cmd[cmd.index("-o") + 1])
+        candidate.write_bytes(b"partial")
+        attempts.append(candidate)
+        return 1, errors[len(attempts) - 1] + b" https://example.invalid/private-stream"
+
+    monkeypatch.setattr(youtube_clip, "_run_download", run_download)
+    with pytest.raises(MediaError, match=message) as failure:
+        youtube_clip.download_segment("abcdefghijk", 0, 1000, output, lambda: None, binary="yt-dlp")
+    assert len(attempts) == len(errors)
+    assert len(set(attempts)) == len(errors)
+    assert list(tmp_path.iterdir()) == []
+    assert "private-stream" not in str(failure.value)
+    assert "private-stream" not in caplog.text
+
+
 def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatch):
     _, engine, client, auth, _, source_id = _setup_youtube(tmp_path, monkeypatch)
     monkeypatch.setattr(youtube_generator, "yt_dlp_path", lambda: "/usr/bin/yt-dlp")
@@ -108,10 +136,19 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
         "-c:v", "copy", "-c:a", "aac", str(sample),
     )
 
-    def fake_download(video_id, start_ms, end_ms, output, heartbeat, **kwargs):
-        assert video_id == "abcdefghijk"
-        shutil.copyfile(sample, output)
-        return output
+    attempts = []
+
+    def fake_download(cmd, deadline, heartbeat):
+        assert cmd[-1] == "https://www.youtube.com/watch?v=abcdefghijk"
+        assert cmd[cmd.index("--download-sections") + 1] == "*1.000-4.000"
+        candidate = Path(cmd[cmd.index("-o") + 1])
+        attempts.append((cmd[cmd.index("-f") + 1], candidate, deadline))
+        if len(attempts) == 1:
+            candidate.with_suffix(".mp4.part").write_bytes(b"partial")
+            return 1, b"ERROR: ffmpeg exited with code 1"
+        assert not attempts[0][1].parent.exists()
+        shutil.copyfile(sample, candidate)
+        return 0, b""
 
     def fake_run_media(args, heartbeat, timeout):
         assert "clippo.asr_engine" in args
@@ -125,7 +162,8 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
             }],
         }).encode()
 
-    monkeypatch.setattr(youtube_clip, "download_segment", fake_download)
+    monkeypatch.setattr(youtube_clip, "yt_dlp_path", lambda: "/usr/bin/yt-dlp")
+    monkeypatch.setattr(youtube_clip, "_run_download", fake_download)
     monkeypatch.setattr(youtube_clip, "run_media", fake_run_media)
 
     response = client.post(f"/api/v1/sources/{source_id}/youtube/clips", headers=auth, json={
@@ -140,6 +178,10 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
     claim = claim_job(engine)
     assert claim.kind == "youtube_clip"
     youtube_clip.process_youtube_clip(engine, settings, claim, update_lease, require_lease)
+
+    assert [fmt for fmt, _, _ in attempts] == [youtube_clip.PRIMARY_FORMAT, youtube_clip.HLS_FORMAT]
+    assert attempts[0][2] == attempts[1][2]
+    assert all(not candidate.parent.exists() for _, candidate, _ in attempts)
 
     project = client.get(f"/api/v1/projects/{project_id}").json()
     export = project["exports"][0]

@@ -1,9 +1,13 @@
 """Download a permitted YouTube segment with yt-dlp and render it through Clippo."""
 
+import logging
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -20,7 +24,20 @@ from .transcripts import parse_transcript
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 MAX_SEGMENT_MS = 10 * 60 * 1000
 PRIMARY_FORMAT = "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b"
-FALLBACK_FORMAT = "bv*+ba/b"
+HLS_FORMAT = "bv[height<=1080][protocol^=m3u8]+ba[protocol^=m3u8]/b[height<=1080][protocol^=m3u8]"
+
+log = logging.getLogger(__name__)
+DOWNLOAD_ERRORS = {
+    "restricted": "This YouTube video is unavailable or requires sign-in. Use an accessible video or import an authorized local MP4.",
+    "tool": "The YouTube downloader could not start. Check the installed yt-dlp and FFmpeg versions.",
+    "rate_limit": "YouTube is rate limiting downloads. Wait a few minutes before retrying.",
+    "forbidden": "YouTube rejected access to the selected streams (HTTP 403). Retry later or import an authorized local MP4.",
+    "network": "The downloader could not reach the YouTube media stream. Check your network and retry.",
+    "format": "No suitable format was available for this YouTube segment.",
+    "ffmpeg": "FFmpeg could not download or cut the selected YouTube streams. Try another timestamp or import an authorized local MP4.",
+    "output": "The downloader returned no media for this range. Check the timestamps and retry.",
+    "unknown": "The YouTube downloader failed for this range. Try another timestamp or check the worker log.",
+}
 
 
 def yt_dlp_path() -> str | None:
@@ -48,6 +65,64 @@ def download_command(binary: str, video_id: str, start_ms: int, end_ms: int, out
     ]
 
 
+def _download_failure(stderr: bytes, returncode: int) -> str:
+    detail = stderr.decode("utf-8", errors="replace").lower()
+    if any(marker in detail for marker in (
+        "sign in", "sign-in", "login required", "age-restricted", "private video",
+        "members-only", "join this channel", "drm protected", "drm-protected",
+        "video unavailable", "not available in your country", "not available in your region",
+    )):
+        return "restricted"
+    if any(marker in detail for marker in (
+        "ffmpeg not found", "ffmpeg is not installed", "no such option:", "unrecognized option",
+    )):
+        return "tool"
+    if re.search(r"(?:http(?: error)? 429|429 too many requests|too many requests)", detail):
+        return "rate_limit"
+    if re.search(r"(?:http(?: error)? 403|403 forbidden)", detail):
+        return "forbidden"
+    if any(marker in detail for marker in (
+        "timed out", "connection refused", "connection reset", "unable to resolve", "name resolution",
+        "could not resolve", "network is unreachable", "certificate verify failed",
+    )):
+        return "network"
+    if any(marker in detail for marker in ("requested format is not available", "no video formats found")):
+        return "format"
+    if "ffmpeg exited" in detail:
+        return "ffmpeg"
+    return "output" if returncode == 0 else "unknown"
+
+
+def _run_download(cmd: list[str], deadline: float, heartbeat) -> tuple[int, bytes]:
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+    except FileNotFoundError as exc:
+        raise MediaError("Install yt-dlp on PATH to download YouTube clip segments.") from exc
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise MediaError("Downloading the YouTube segment exceeded the time limit.")
+            try:
+                _, stderr = proc.communicate(timeout=min(4, remaining))
+                return proc.returncode, stderr
+            except subprocess.TimeoutExpired:
+                heartbeat()
+    finally:
+        if proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+
+
 def download_segment(
     video_id: str, start_ms: int, end_ms: int, output: Path, heartbeat, *, binary: str | None = None,
 ) -> Path:
@@ -60,58 +135,28 @@ def download_segment(
         raise MediaError("Install yt-dlp on PATH to download YouTube clip segments.")
 
     duration_ms = end_ms - start_ms
-    timeout = max(180, min(1800, duration_ms // 1000 * 10))
-    for index, fmt in enumerate((PRIMARY_FORMAT, FALLBACK_FORMAT)):
-        output.unlink(missing_ok=True)
-        cmd = download_command(executable, video_id, start_ms, end_ms, output, fmt)
-        try:
-            proc = subprocess.Popen(
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                start_new_session=True,
-            )
-            try:
-                import time
-                deadline = time.monotonic() + timeout
-                while True:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise MediaError("Downloading the YouTube segment exceeded the time limit.")
-                    try:
-                        _, stderr = proc.communicate(timeout=min(4, remaining))
-                        break
-                    except subprocess.TimeoutExpired:
-                        heartbeat()
-            finally:
-                if proc.poll() is None:
-                    import os
-                    import signal
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    proc.wait()
-        except FileNotFoundError as exc:
-            raise MediaError("Install yt-dlp on PATH to download YouTube clip segments.") from exc
+    deadline = time.monotonic() + max(180, min(1800, duration_ms // 1000 * 10))
+    failures = []
+    for attempt, fmt in enumerate((PRIMARY_FORMAT, HLS_FORMAT), start=1):
+        heartbeat()
+        # Keep partial files from one attempt out of the next downloader invocation.
+        with TemporaryDirectory(prefix="download-", dir=output.parent) as folder:
+            candidate = Path(folder) / output.name
+            cmd = download_command(executable, video_id, start_ms, end_ms, candidate, fmt)
+            returncode, stderr = _run_download(cmd, deadline, heartbeat)
+            if returncode == 0 and candidate.is_file() and candidate.stat().st_size > 0:
+                candidate.replace(output)
+                return output
 
-        if proc.returncode == 0 and output.is_file() and output.stat().st_size > 0:
-            return output
+        failure = _download_failure(stderr, returncode)
+        log.info("YouTube segment download attempt %d failed (%s, exit code %d)", attempt, failure, returncode)
+        if failure in ("restricted", "tool", "rate_limit"):
+            raise MediaError(DOWNLOAD_ERRORS[failure])
+        failures.append(failure)
 
-        detail = (stderr or b"").decode("utf-8", errors="replace").strip()
-        if index == 0 and "Requested format is not available" in detail:
-            continue
-        lower = detail.lower()
-        if "403 forbidden" in lower:
-            raise MediaError("YouTube returned 403 Forbidden. Update yt-dlp to the latest version and try again.")
-        if any(marker in lower for marker in (
-            "sign in", "age", "private", "members-only", "drm", "unavailable", "blocked",
-        )):
-            raise MediaError("This YouTube video is unavailable or restricted without sign-in.")
-        raise MediaError("Could not download this YouTube segment. Check the URL and network connection.")
-
-    raise MediaError("No downloadable format was found for this YouTube segment.")
+    # A missing fallback format should not hide the failure of the original transfer.
+    failure = failures[0] if failures[-1] == "format" else failures[-1]
+    raise MediaError(DOWNLOAD_ERRORS[failure])
 
 
 def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -> None:
