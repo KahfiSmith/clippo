@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { api, errorMessage, request, send, type ProjectDetail } from './api/client';
   import { jobLabel, timecode } from './format';
   import JobProgress from './JobProgress.svelte';
@@ -9,7 +9,6 @@
   let mode = $state<'youtube' | 'file'>('youtube');
   let url = $state('');
   let file = $state<File>();
-  let fileInput = $state<HTMLInputElement>();
   let project = $state<ProjectDetail>();
   let projectId = $state<string>();
   let workspaceKey = $state(0);
@@ -61,12 +60,6 @@
     mode = next;
     file = undefined;
     resetSource();
-  }
-
-  async function openSubtitleSettings() {
-    changeMode('file');
-    await tick();
-    fileInput?.focus();
   }
 
   function changeUrl(value: string) {
@@ -155,7 +148,7 @@
       <form class="actions file-form" onsubmit={upload}>
         <label class="field">
           <span>Video file</span>
-          <input type="file" accept=".mp4,video/mp4" bind:this={fileInput} disabled={busy || pendingImport}
+          <input type="file" accept=".mp4,video/mp4" disabled={busy || pendingImport}
             onchange={(event) => {
               const next = event.currentTarget.files?.[0];
               if (next && next !== file && projectId && source?.job?.state !== 'failed') resetSource();
@@ -182,7 +175,7 @@
       mediaReady={!!source?.proxy_id} mediaDuration={source?.metadata?.duration_ms ?? 0}
       hasAudio={source?.metadata?.has_audio ?? false} sourcePending={mode === 'file' && (busy || pendingImport)}
       prepareReference={mode === 'youtube' ? prepareReference : undefined}
-      onChooseLocal={openSubtitleSettings} onGenerated={refresh}
+      onGenerated={refresh}
     />
   {/key}
 
