@@ -215,7 +215,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self' 'unsafe-inline'; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com/vi/; "
-            "media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            "media-src 'self'; frame-src https://www.youtube-nocookie.com; "
+            "object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         )
         return response
 
