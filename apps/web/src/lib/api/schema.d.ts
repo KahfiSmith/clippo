@@ -1045,7 +1045,7 @@ export interface components {
              * @default word-highlight
              * @enum {string}
              */
-            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box" | "animotion";
+            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box" | "animotion" | "typewriter";
             /**
              * Fill
              * @default #FFFFFF
@@ -1806,7 +1806,7 @@ export interface components {
              * @default static
              * @enum {string}
              */
-            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box" | "animotion";
+            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box" | "animotion" | "typewriter";
             /**
              * Fill
              * @default #FFFFFF

@@ -386,6 +386,8 @@
       <span>Ini</span> <span class="pop-word">contohnya</span>
     {:else if captionEffect === 'word-reveal'}
       <span>Ini</span> <span>contohnya</span> <span class="pending-word">nanti</span>
+    {:else if captionEffect === 'typewriter'}
+      <span>Ini</span> <span style:color={activeColor}>con</span><span class="pending-word">tohnya</span>
     {:else if captionEffect === 'highlight-box'}
       <span>Ini</span> <span class="boxed-word">contohnya</span>
     {:else}
@@ -640,7 +642,7 @@
           <option value="">Default</option>
           {#each fonts as font (font.id)}<option value={font.id}>{font.name}</option>{/each}
         </select>
-        <span id="generator-font-help" class="field-help">Fredoka Bold and Nunito Black are included. Drop extra .ttf or .otf files into apps/backend/clippo/fonts/.</span>
+        <span id="generator-font-help" class="field-help">Includes Fredoka, Nunito, Montserrat, Plus Jakarta Sans, and Roboto. Drop extra .ttf/.otf into apps/backend/clippo/fonts/.</span>
       </div>
     </div>
 
@@ -703,6 +705,7 @@
               <option value="word-highlight">Word highlight</option>
               <option value="word-pop">Word pop</option>
               <option value="word-reveal">Word reveal</option>
+              <option value="typewriter">Typewriter</option>
               <option value="highlight-box">Highlight box</option>
             </select>
           </label>

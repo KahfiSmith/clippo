@@ -18,7 +18,7 @@ from .library_fonts import BUILTIN_FONTS, get_font, library_path, local_fonts
 
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 WordKey = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,5}\.[0-9]{1,5}$")]
-Effect = Literal["static", "word-highlight", "word-pop", "word-reveal", "highlight-box", "animotion"]
+Effect = Literal["static", "word-highlight", "word-pop", "word-reveal", "highlight-box", "animotion", "typewriter"]
 
 
 class WordEdit(BaseModel):
@@ -130,7 +130,17 @@ class Painter:
         if effect == "word-reveal":
             active = sum(word.start <= ms for word in group) - 1
         scale = 0
-        if effect == "animotion":
+        if effect == "typewriter":
+            active = sum(word.start <= ms for word in group) - 1
+            if active >= 0:
+                word = group[active]
+                if ms >= word.end:
+                    scale = len(word.text)
+                else:
+                    span = max(1, word.end - word.start)
+                    ratio = (ms - word.start) / span
+                    scale = max(1, min(len(word.text), int(ratio * len(word.text)) + 1))
+        elif effect == "animotion":
             active = next((i for i in range(len(group) - 1, -1, -1)
                            if group[i].start <= ms < group[i].end + 60), -1)
             scale = 10 if active >= 0 else 0
@@ -169,11 +179,19 @@ class Painter:
         else:
             stroke_width = round(stroke_width * self.width / 720)
         for i, (word, length) in enumerate(zip(group, lengths)):
+            word_left = x
             center = x + length / 2
             x += length + self.gap
-            if effect == "word-reveal" and i > active:
+            if effect in ("word-reveal", "typewriter") and i > active:
                 continue
             chosen = i == active
+            if effect == "typewriter" and chosen:
+                partial = word.text[:max(0, scale)]
+                if not partial:
+                    continue
+                draw.text((word_left, y), partial, font=font, anchor="lm", fill=self.style.active,
+                          stroke_width=stroke_width, stroke_fill=self.style.stroke)
+                continue
             color = self.style.active if chosen and effect in ("word-highlight", "animotion") else self.style.fill
             active_font = (self.font_at(max(7, round(font.size * (100 + scale) / 100)))
                            if chosen and scale and effect in ("word-pop", "animotion") else font)

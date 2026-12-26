@@ -18,7 +18,7 @@
   let previous = $state('');
   let error = $state('');
   let busy = $state(false);
-  const effects = ['static', 'word-highlight', 'word-pop', 'word-reveal', 'highlight-box'] as const;
+  const effects = ['static', 'word-highlight', 'word-pop', 'word-reveal', 'typewriter', 'highlight-box'] as const;
   const word = $derived(words.find((item) => item.ordinal === selectedWord));
   const key = $derived(`${selectedCue}.${selectedWord}`);
   const edit = $derived(style?.overrides?.[key] ?? (word ? {
