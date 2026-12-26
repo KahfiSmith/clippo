@@ -24,7 +24,7 @@ See [M1 evidence](specs/m1-manual-clipping/05-evidence.md) for the verification 
 
 ## YouTube and Model Downloads
 
-Heatmap scanning reads bounded public watch-page HTML for a validated video ID. Direct YouTube exports invoke `yt-dlp` for the requested range using a canonical watch URL. Clippo disables playlists and browser-cookie import in that command and enables the downloader's GitHub EJS component. The optional HLS retry uses the same video ID and time range. Worker diagnostics report a failure category and exit status without exposing raw downloader output. Inline previews load a YouTube embed from `www.youtube-nocookie.com`, and thumbnails are loaded from `i.ytimg.com`. Named Whisper models and YuNet can also require a first-run network download. See [Local Operations](operations.md) for local model paths and provider requirements.
+Heatmap scanning reads bounded public watch-page HTML for a validated video ID. Direct YouTube exports invoke `yt-dlp` for the requested range using a canonical watch URL. Clippo disables playlists and browser-cookie import in that command and enables the downloader's GitHub EJS component. The optional HLS retry uses the same video ID and time range. Worker diagnostics report a failure category and exit status without exposing raw downloader output. Inline previews load a YouTube embed from `www.youtube-nocookie.com`, and thumbnails are loaded from `i.ytimg.com`. Segment playback commands go only to the active YouTube iframe. Clippo checks both the iframe window and origin before processing playback messages. Named Whisper models and YuNet can also require a first-run network download. See [Local Operations](operations.md) for local model paths and provider requirements.
 
 ## Transcript Imports
 
