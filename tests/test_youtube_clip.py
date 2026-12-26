@@ -80,6 +80,20 @@ def test_download_reports_useful_failure_and_cleans_partials(tmp_path, monkeypat
     assert "private-stream" not in caplog.text
 
 
+@pytest.mark.parametrize(("layout", "fallback", "anchor"), [
+    ("left", "center", 0), ("center", "center", .5), ("right", "center", 1),
+    ("auto", "right", 1), ("auto", "center", .5), ("person", "left", 0), ("split-left", "right", .5),
+])
+def test_generation_document_anchors(layout, fallback, anchor):
+    options = youtube_generator.GenerateInput(
+        request_id=uuid4(), clips=[{"name": "Framing", "start_ms": 0, "end_ms": 2000}],
+        layout=layout, speaker_fallback=fallback,
+    )
+    document = youtube_generator.document_for(options)
+    assert document.layers[0].anchor_x == anchor
+    assert len(document.layers) == (2 if layout == "split-left" else 1)
+
+
 def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatch):
     _, engine, client, auth, _, source_id = _setup_youtube(tmp_path, monkeypatch)
     monkeypatch.setattr(youtube_generator, "yt_dlp_path", lambda: "/usr/bin/yt-dlp")
@@ -104,7 +118,8 @@ def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatc
     payload = {
         "request_id": req_id,
         "clips": [{"name": "Moment 1", "start_ms": 1500, "end_ms": 4500}],
-        "layout": "center",
+        "layout": "person",
+        "speaker_fallback": "left",
         "aspect": "9:16",
         "captions": {"whisper_model": "tiny", "effect": "static", "background_opacity": 0},
     }
@@ -118,6 +133,8 @@ def test_youtube_clips_endpoint_validates_and_is_idempotent(tmp_path, monkeypatc
         job = db.query(Job).one()
         assert job.kind == "youtube_clip"
         assert job.config["video_id"] == "abcdefghijk"
+        assert job.config["layout"] == "person"
+        assert db.query(Export).one().document["layers"][0]["anchor_x"] == 0
         assert job.config["captions"]["whisper_model"] == "tiny"
 
 
@@ -171,7 +188,11 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
         "clips": [{"name": "YT clip", "start_ms": 1000, "end_ms": 4000}],
         "layout": "center",
         "aspect": "9:16",
-        "captions": {"whisper_model": "tiny", "effect": "static", "background_opacity": 40},
+        "title_overlay": {"text": "A short title", "position": "center", "background_style": "compact", "size": 32},
+        "captions": {
+            "whisper_model": "tiny", "effect": "animotion", "font_id": "builtin-fredoka-bold",
+            "fill": "#FFF9ED", "active": "#FF704D", "stroke": "#1E1B18", "stroke_width": 6,
+        },
     })
     assert response.status_code == 202, response.text
 
@@ -187,6 +208,9 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
     export = project["exports"][0]
     assert export["job"]["state"] == "succeeded"
     assert export["asset_id"] is not None
+    with Session(engine) as db:
+        layer = db.query(Export).one().document["layers"][-1]
+        assert layer["background_style"] == "compact" and layer["size"] == 32
     downloaded = client.get(f"/api/v1/assets/{export['asset_id']}/content?download=true")
     assert downloaded.status_code == 200
     assert len(downloaded.content) > 1000

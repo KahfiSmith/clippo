@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from clippo.captions import CaptionStyle, Painter, Word, atlas
 from clippo.db import Job, open_engine
 from clippo.editor_render import render
+from clippo.library_fonts import FONT_DIR
 from clippo.providers import youtube_id
 from clippo.worker import claim_job, work_once
 
@@ -74,10 +75,11 @@ def test_all_caption_effects_match_composited_frames(tmp_path):
         from pathlib import Path
         font = Path(installed)
     words = [Word("Halo", 180, 500), Word("dunia!", 500, 1100)]
-    for effect in ("static", "word-highlight", "word-pop", "word-reveal", "highlight-box"):
+    for effect in ("static", "word-highlight", "word-pop", "word-reveal", "highlight-box", "animotion"):
         out = tmp_path / f"{effect}.mp4"
         style = CaptionStyle(transcript_id="fixture", effect=effect)
-        painter = Painter(words, style, 720, 720, font if font.is_file() else None)
+        chosen_font = FONT_DIR / "Fredoka-Bold.ttf" if effect == "animotion" else font
+        painter = Painter(words, style, 720, 720, chosen_font if chosen_font.is_file() else None)
         def track(folder, width, height):
             assert (width, height) == (720, 720)
             return atlas(painter, 1200, folder, lambda: None)
@@ -98,6 +100,25 @@ def test_all_caption_effects_match_composited_frames(tmp_path):
             else:
                 assert actual and max(abs(a - b) for a, b in zip(actual, expected)) <= 4, (
                     effect, frame, actual, expected)
+
+
+def test_animotion_pop_palette_and_short_pause():
+    style = CaptionStyle(
+        transcript_id="fixture", effect="animotion", fill="#FFF9ED",
+        active="#FF704D", stroke="#1E1B18", stroke_width=6, size=42,
+    )
+    painter = Painter(
+        [Word("Halo!", 100, 400), Word("Dunia", 600, 900)],
+        style, 720, 1280, FONT_DIR / "Fredoka-Bold.ttf",
+    )
+    active = painter.state(150)
+    assert active == (0, 0, 10)
+    assert painter.state(500) == (0, -1, 0)
+    assert painter.state(600) == (1, 0, 10)
+    assert painter.state(1080) == (-1, -1, 0)
+    assert (255, 112, 77, 255) in {color for _, color in painter.paint(active).getcolors(10_000)}
+    pause_colors = {color for _, color in painter.paint(painter.state(500)).getcolors(10_000)}
+    assert {(255, 249, 237, 255), (30, 27, 24, 255)} <= pause_colors
 
 
 def test_browser_podcast_to_batch_export(settings, tmp_path):
@@ -242,8 +263,12 @@ def test_portable_template_and_backup(settings, fixture_video, tmp_path):
         asset = client.post("/api/v1/library/images?filename=icon.png", headers=binary, content=image.getvalue()).json()
         template = client.post("/api/v1/templates", headers=auth, json={
             "name": "Portable",
-            "layout": {"aspect": "9:16", "layers": [{"id": "base", "kind": "video"},
-                                                       {"id": "icon", "kind": "image", "asset_id": asset["id"]}]},
+            "layout": {
+                "aspect": "9:16",
+                "layers": [{"id": "base", "kind": "video"},
+                           {"id": "icon", "kind": "image", "asset_id": asset["id"]}],
+                "caption_style": {"effect": "animotion", "font_id": "builtin-fredoka-bold"},
+            },
         })
         assert template.status_code == 201, template.text
         template_id = template.json()["id"]
@@ -263,6 +288,7 @@ def test_portable_template_and_backup(settings, fixture_video, tmp_path):
         assert bundle.status_code == 200
         restored = client.post("/api/v1/templates/bundle", headers=binary, content=bundle.content)
         assert restored.status_code == 201, restored.text
+        assert restored.json()["layout"]["caption_style"]["font_id"] == "builtin-fredoka-bold"
         new_id = restored.json()["layout"]["layers"][1]["asset_id"]
         assert new_id != asset["id"]
         assert client.get(f"/api/v1/library/{new_id}/content").content == client.get(

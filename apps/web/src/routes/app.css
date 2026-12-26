@@ -84,6 +84,21 @@ small { display: block; color: var(--muted); font-size: .8rem; }
 .create-panel, .upload-panel { max-width: 37rem; padding: 1.35rem; }
 .upload-panel p { font-size: .9rem; }
 .field { display: flex; flex-direction: column; gap: .35rem; min-width: 0; }
+.compact-title-text {
+  display: block;
+  max-inline-size: 85%;
+  padding: .13em .32em;
+  box-sizing: border-box;
+  text-align: center;
+  line-height: 1.12;
+}
+.compact-title-words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .field > span { font-size: .86rem; font-weight: 600; }
 .field input, .field select {
   width: 100%; min-height: 2.5rem; border: 1px solid var(--border); background: var(--field);

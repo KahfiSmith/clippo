@@ -2,7 +2,8 @@
   import { onDestroy, onMount } from 'svelte';
   import type { components } from './api/schema';
   import { api, errorMessage, request, send, type Job, type Transcript } from './api/client';
-  import { formatTimestampInput, parseTimestamp, timecode, youtubeTimestamp } from './format';
+  import { formatTimestampInput, parseTimestamp, timecode, youtubeEmbedUrl, youtubeTimestamp } from './format';
+  import { animotion } from './captionPresets';
 
   type Schema = components['schemas'];
   type Range = Schema['TrimInput'];
@@ -10,6 +11,8 @@
   type ReviewMoment = Range & { score?: number };
   type Generation = Omit<Schema['GenerateInput'], 'request_id'>;
   type Layout = NonNullable<Generation['layout']>;
+  type TrackingMode = Extract<Layout, 'auto' | 'person'>;
+  type ManualLayout = Exclude<Layout, TrackingMode>;
   type Aspect = NonNullable<Generation['aspect']>;
   type Effect = NonNullable<Generation['captions']>['effect'];
   type Title = NonNullable<Generation['title_overlay']>;
@@ -21,7 +24,7 @@
     fontId: string; color: string; size: number; effect?: Effect; pending?: { payload: string; id: string };
     title?: Title; subtitlePosition?: Position; subtitleOpacity?: number;
     aspect?: Aspect; padding?: number; limit?: number; stroke?: string; strokeWidth?: number;
-    whisperModel?: string;
+    whisperModel?: string; followSpeaker?: boolean; trackingMode?: TrackingMode; activeColor?: string;
   };
 
   let {
@@ -46,7 +49,9 @@
   let video = $state<Heatmap['video']>();
   let picked = $state<string[]>([]);
   let seconds = $state(45);
-  let layout = $state<Layout>('auto');
+  let layout = $state<ManualLayout>('center');
+  let autoFraming = $state(true);
+  let trackingMode = $state<TrackingMode>('auto');
   let aspect = $state<Aspect>('9:16');
   let padding = $state(0);
   let limit = $state(10);
@@ -54,13 +59,14 @@
   let captionMode = $state('off');
   let fontId = $state('');
   let color = $state('#FFFFFF');
+  let activeColor = $state('#F9DE68');
   let stroke = $state('#101116');
   let strokeWidth = $state<number>();
   let size = $state(56);
   let captionEffect = $state<Effect>('static');
   let subtitlePosition = $state<Position>('bottom');
   let subtitleOpacity = $state(0);
-  let title = $state<Title>({ text: '', position: 'top', background_opacity: 0 });
+  let title = $state<Title>({ text: '', position: 'top', background_opacity: 0, background_style: 'compact', size: 36 });
   let first = $state('');
   let last = $state('');
   let heatmapStatus = $state<Heatmap['status']>();
@@ -74,7 +80,12 @@
   let error = $state('');
   let message = $state('');
   let pending = $state<Draft['pending']>();
+  let previewItem = $state<ReviewMoment>();
+  const previewEmbedUrl = $derived(
+    previewItem && watchUrl ? youtubeEmbedUrl(watchUrl, previewItem.start_ms, previewItem.end_ms) : null
+  );
   let restored = $state(false);
+  let subtitleStylingOpen = $state(false);
   let active = true;
   const key = (item: Range) => `${item.start_ms}-${item.end_ms}`;
   const settingsVisible = $derived(mediaReady || localMode);
@@ -83,6 +94,11 @@
   const thumbnail = $derived(watchUrl ? `https://i.ytimg.com/vi/${encodeURIComponent(new URL(watchUrl).searchParams.get('v') ?? '')}/mqdefault.jpg` : undefined);
   const selected = $derived(moments.filter((item) => picked.includes(key(item))));
   const outside = $derived(mediaReady && selected.some((item) => item.end_ms > mediaDuration));
+  const split = $derived(layout === 'split-left' || layout === 'split-right');
+  const tracking = $derived(autoFraming && !split);
+  const captionY = $derived(captionEffect === 'animotion' && subtitlePosition === 'bottom'
+    ? animotion.y : subtitleY[subtitlePosition]);
+  const titleSize = $derived(title.size ?? (title.background_style === 'compact' ? 36 : 48));
   const versions = $derived(transcript && !transcripts.some((item) => item.id === transcript.id)
     ? [transcript, ...transcripts] : transcripts);
   const canGenerate = $derived(
@@ -94,13 +110,18 @@
   );
 
   onMount(() => {
+    subtitleStylingOpen = workspace && localMode;
     try {
       const saved = sourceId && sessionStorage.getItem(`clippo-generator-${sourceId}`);
       if (saved) {
         const draft = JSON.parse(saved) as Draft;
-        ({ moments, picked, seconds, layout, captionMode, fontId, color, size, pending } = draft);
+        ({ moments, picked, seconds, captionMode, fontId, color, size, pending } = draft);
+        layout = draft.layout === 'auto' || draft.layout === 'person' ? 'center' : draft.layout;
+        autoFraming = draft.followSpeaker ?? draft.layout === 'auto';
+        trackingMode = draft.trackingMode ?? 'auto';
         video = draft.video;
         captionEffect = draft.effect ?? 'static';
+        activeColor = draft.activeColor ?? '#F9DE68';
         title = draft.title ?? title;
         subtitlePosition = draft.subtitlePosition ?? 'bottom';
         subtitleOpacity = draft.subtitleOpacity ?? 0;
@@ -149,7 +170,8 @@
     if (!restored || !sourceId) return;
     const draft: Draft = {
       moments, video, picked, seconds, layout, captionMode, fontId, color, size, effect: captionEffect, pending,
-      title, subtitlePosition, subtitleOpacity, aspect, padding, limit, stroke, strokeWidth, whisperModel
+      title, subtitlePosition, subtitleOpacity, aspect, padding, limit, stroke, strokeWidth, whisperModel,
+      followSpeaker: autoFraming, trackingMode, activeColor
     };
     try { sessionStorage.setItem(`clippo-generator-${sourceId}`, JSON.stringify(draft)); } catch { /* Optional draft. */ }
   });
@@ -166,6 +188,19 @@
     }).catch(() => {});
     return () => { disposed = true; document.fonts.delete(face); };
   });
+
+  function chooseCaptionEffect(effect: Effect) {
+    captionEffect = effect;
+    if (effect !== 'animotion') return;
+    fontId = animotion.font_id;
+    color = animotion.fill;
+    activeColor = animotion.active;
+    stroke = animotion.stroke;
+    strokeWidth = animotion.stroke_width;
+    size = animotion.size;
+    subtitleOpacity = animotion.background_opacity;
+    subtitlePosition = 'bottom';
+  }
 
   async function perform(action: string, work: () => Promise<void>) {
     if (busy) return;
@@ -250,18 +285,6 @@
     picked = checked ? [...picked, id] : picked.filter((value) => value !== id);
   }
 
-  function uploadFont(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    input.value = '';
-    void perform('font', async () => {
-      const font = await api.uploadFont(file);
-      if (!fonts.some((item) => item.id === font.id)) fonts = [...fonts, font];
-      fontId = font.id;
-    });
-  }
-
   async function captionTranscript(id: string, mode: string) {
     if (mode !== 'auto') return mode;
     const chosenModel = whisperModel;
@@ -301,14 +324,17 @@
         name: `${name} ${index + 1}`, start_ms, end_ms
       }));
       const baseTitle = title.text.trim() ? { ...title, text: title.text.trim() } : null;
+      const crop: Pick<Generation, 'layout' | 'speaker_fallback'> = tracking ? { layout: trackingMode } : { layout };
+      if (tracking && (layout === 'left' || layout === 'right')) crop.speaker_fallback = layout;
       const captionBase = {
         font_id: fontId || null, fill: color, size,
-        effect: captionEffect, active: '#F9DE68', stroke, stroke_width: strokeWidth ?? null,
-        y: subtitleY[subtitlePosition], max_words: 5, offset_ms: 0, background_opacity: subtitleOpacity
+        effect: captionEffect, active: activeColor, stroke, stroke_width: strokeWidth ?? null,
+        y: captionY, max_words: captionEffect === 'animotion' ? animotion.max_words : 5,
+        offset_ms: 0, background_opacity: subtitleOpacity
       };
       if (youtubeClipMode) {
         const ytValues: Omit<Schema['YouTubeClipInput'], 'request_id'> = {
-          clips, layout, aspect, title_overlay: baseTitle,
+          clips, ...crop, aspect, title_overlay: baseTitle,
           captions: captionMode === 'off'
             ? null
             : captionMode === 'auto'
@@ -328,7 +354,7 @@
       const transcriptId = captionMode === 'off' ? '' : await captionTranscript(id, captionMode);
       if (!active) return;
       const values: Generation = {
-        clips, layout, aspect,
+        clips, ...crop, aspect,
         title_overlay: baseTitle,
         captions: transcriptId ? { ...captionBase, transcript_id: transcriptId } : null
       };
@@ -344,6 +370,43 @@
     });
   }
 </script>
+
+{#snippet captionSample(scale: number)}
+  <span class={['caption-sample', captionEffect]}
+    style:color={color} style:font-family={previewFont || 'sans-serif'}
+    style:font-size={`${size * scale}px`}
+    style:--ink-stroke={stroke}
+    style:--ink-active={activeColor}
+    style:--ink-outline={`${2 * (strokeWidth ?? Math.max(1, Math.floor(size / 19))) * scale}px`}>
+    {#if captionEffect === 'animotion'}
+      <span>Ini</span> <span class="active-word" style:color={activeColor}>contohnya</span>
+    {:else if captionEffect === 'word-highlight'}
+      <span>Ini</span> <span style:color={activeColor}>contohnya</span>
+    {:else if captionEffect === 'word-pop'}
+      <span>Ini</span> <span class="pop-word">contohnya</span>
+    {:else if captionEffect === 'word-reveal'}
+      <span>Ini</span> <span>contohnya</span> <span class="pending-word">nanti</span>
+    {:else if captionEffect === 'typewriter'}
+      <span>Ini</span> <span style:color={activeColor}>con</span><span class="pending-word">tohnya</span>
+    {:else if captionEffect === 'highlight-box'}
+      <span>Ini</span> <span class="boxed-word">contohnya</span>
+    {:else}
+      <span>Ini contohnya</span>
+    {/if}
+  </span>
+{/snippet}
+
+{#snippet previewTitle(fontSize: string)}
+  {#if title.background_style === 'compact'}
+    <span class="compact-title-text" style:font-size={fontSize}
+      style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>
+      <span class="compact-title-words">{title.text}</span>
+    </span>
+  {:else}
+    <span class="full-title-text" style:font-size={fontSize}
+      style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>{title.text}</span>
+  {/if}
+{/snippet}
 
 {#snippet ratioField()}
   <div class="field">
@@ -396,8 +459,13 @@
             {#if !settingsVisible && item.score !== undefined}
               <span class="score" aria-label="Most Replayed score {item.score.toFixed(2)}">{item.score.toFixed(2)}</span>
             {/if}
+            <button type="button" class="button compact"
+              aria-pressed={previewItem !== undefined && key(previewItem) === key(item)}
+              onclick={() => { previewItem = previewItem && key(previewItem) === key(item) ? undefined : item; }}>
+              {previewItem && key(previewItem) === key(item) ? 'Hide' : 'Preview'}
+            </button>
             <a class="button compact" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer"
-              aria-label="Open moment on YouTube">Preview ↗</a>
+              aria-label="Open moment on YouTube">YouTube ↗</a>
             <button type="button" class="button compact" aria-label="Copy timestamp" title="Copy timestamp link"
               onclick={() => copyTimestamp(item)}>Copy</button>
           </div>
@@ -445,13 +513,13 @@
           <span>{aspect}</span>
           {#if layout === 'split-left' || layout === 'split-right'}<span class="facecam">Facecam · {layout === 'split-left' ? 'left' : 'right'}</span>{/if}
           {#if title.text.trim()}
-            <span class="title-preview" style:top={`${titleTop[title.position]}%`}
-              style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>{title.text}</span>
+            <div class="title-preview" style:top={`${titleTop[title.position]}%`}>
+              {@render previewTitle(`${titleSize / 7.2}cqw`)}
+            </div>
           {/if}
           {#if captionMode !== 'off'}
-            <span class="sample" style:color={color} style:font-family={previewFont || 'sans-serif'} style:font-size={`${size / 7}px`}
-              style:top={`${subtitleY[subtitlePosition] * 100}%`}
-              style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>Caption preview</span>
+            <span class="sample" style:top={`${captionY * 100}%`}
+              style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>{@render captionSample(1 / 7)}</span>
           {/if}
         </div>
         {@render ratioField()}
@@ -483,13 +551,13 @@
             <span>{aspect}</span>
             {#if layout === 'split-left' || layout === 'split-right'}<span class="facecam">Facecam · {layout === 'split-left' ? 'left' : 'right'}</span>{/if}
             {#if title.text.trim()}
-              <span class="title-preview" style:top={`${titleTop[title.position]}%`}
-                style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>{title.text}</span>
+              <div class="title-preview" style:top={`${titleTop[title.position]}%`}>
+                {@render previewTitle(`${titleSize / 7.2}cqw`)}
+              </div>
             {/if}
             {#if captionMode !== 'off'}
-              <span class="sample" style:color={color} style:font-family={previewFont || 'sans-serif'} style:font-size={`${size / 7}px`}
-                style:top={`${subtitleY[subtitlePosition] * 100}%`}
-                style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>Caption preview</span>
+              <span class="sample" style:top={`${captionY * 100}%`}
+              style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>{@render captionSample(1 / 7)}</span>
             {/if}
           </div>
           <p class="field-help">Live framing preview for exported clips from the attached local MP4.</p>
@@ -501,12 +569,30 @@
       <div class="field">
         <label for="generator-crop">Crop</label>
         <select id="generator-crop" name="layout" bind:value={layout} disabled={!!busy} aria-describedby="generator-crop-help">
-          <option value="auto">Auto · active speaker</option>
-          <option value="center">Center crop</option>
+          <option value="center">Center</option>
+          <option value="left">Left</option>
+          <option value="right">Right</option>
           <option value="split-left">Split · left facecam</option>
           <option value="split-right">Split · right facecam</option>
         </select>
-        <span id="generator-crop-help" class="field-help">Auto tracks the speaking face. Split is for gaming: gameplay on top, facecam on the bottom.</span>
+        <button type="button" class="button compact speaker-toggle" role="switch" aria-checked={tracking}
+          aria-label="Auto framing" aria-describedby="generator-crop-help" disabled={!!busy || split}
+          onclick={() => { autoFraming = !autoFraming; }}>
+          <span>Auto framing</span><span aria-hidden="true">{tracking ? 'On' : 'Off'}</span>
+        </button>
+        {#if tracking}
+          <label for="generator-tracking-mode">Tracking mode</label>
+          <select id="generator-tracking-mode" bind:value={trackingMode} disabled={!!busy}>
+            <option value="auto">Follow speaker</option>
+            <option value="person">Follow person</option>
+          </select>
+        {/if}
+        <span id="generator-crop-help" class="field-help">
+          {split ? 'Split puts gameplay above the facecam.' : autoFraming
+            ? (trackingMode === 'person' ? 'Follows one person by visual movement.' : 'Switches focus between visible speakers.')
+              + ' Uses the selected crop until a face is found.'
+            : 'Keeps the crop fixed for the whole clip.'}
+        </span>
       </div>
       <div class="field">
         <label for="generator-padding">Padding (s)</label>
@@ -556,7 +642,7 @@
           <option value="">Default</option>
           {#each fonts as font (font.id)}<option value={font.id}>{font.name}</option>{/each}
         </select>
-        <span id="generator-font-help" class="field-help">Fonts uploaded below are stored in Clippo’s local library and listed here.</span>
+        <span id="generator-font-help" class="field-help">Includes Fredoka, Nunito, Montserrat, Plus Jakarta Sans, and Roboto. Drop extra .ttf/.otf into apps/backend/clippo/fonts/.</span>
       </div>
     </div>
 
@@ -568,12 +654,6 @@
         <option value="bottom">Bottom</option>
       </select>
       <span id="generator-subtitle-location-help" class="field-help">Bottom feels natural for Shorts. Center sits more prominently on screen.</span>
-    </div>
-
-    <div class="field">
-      <label for="generator-font-upload">Upload font (optional)</label>
-      <input id="generator-font-upload" type="file" accept=".ttf,.otf" onchange={uploadFont} disabled={!!busy} aria-describedby="generator-font-upload-help" />
-      <span id="generator-font-upload-help" class="field-help">Choose a .ttf or .otf file for Clippo’s managed font library (max 8 MiB).</span>
     </div>
 
     <div class="disclosures">
@@ -591,6 +671,21 @@
           <label class="field"><span>Title background opacity ({title.background_opacity}%)</span>
             <input type="range" min="0" max="100" bind:value={title.background_opacity} disabled={!!busy} />
           </label>
+          <label class="field"><span>Title background</span>
+            <select value={title.background_style ?? 'full'} disabled={!!busy}
+              onchange={(event) => { title.background_style = event.currentTarget.value as Title['background_style']; }}>
+              <option value="compact">Compact strip</option><option value="full">Full width</option>
+            </select>
+          </label>
+          <label class="field"><span>Title font size ({titleSize}px)</span>
+            <input type="range" min="12" max="96" value={titleSize} disabled={!!busy}
+              oninput={(event) => { title.size = event.currentTarget.valueAsNumber; }} />
+          </label>
+          {#if title.text.trim()}
+            <div class="title-demo full-width" role="img" aria-label="Title style preview">
+              {@render previewTitle(`${titleSize * .55}px`)}
+            </div>
+          {/if}
           <div class="actions">
             <button class="button compact" type="button" disabled={!!busy}
               onclick={() => { title.position = 'center'; title.background_opacity = 60; }}>Use center strip</button>
@@ -598,26 +693,34 @@
         </div>
       </details>
 
-      <details class="disclosure" open={workspace && localMode}>
+      <details class="disclosure" bind:open={subtitleStylingOpen}>
         <summary>Subtitle styling</summary>
         <div class="subtitle-fields">
           {#if !asrAvailable}<p class="field-help">Restart via ./scripts/dev.sh to install faster-whisper for automatic subtitles, or import a transcript.</p>{/if}
           <label class="field"><span id="generator-captionEffect-label">Caption style</span>
-            <select aria-labelledby="generator-captionEffect-label" bind:value={captionEffect} disabled={!!busy}>
+            <select aria-labelledby="generator-captionEffect-label" value={captionEffect} disabled={!!busy}
+              onchange={(event) => chooseCaptionEffect(event.currentTarget.value as Effect)}>
+              <option value="animotion">Animotion</option>
               <option value="static">Static</option>
               <option value="word-highlight">Word highlight</option>
               <option value="word-pop">Word pop</option>
               <option value="word-reveal">Word reveal</option>
+              <option value="typewriter">Typewriter</option>
               <option value="highlight-box">Highlight box</option>
             </select>
           </label>
           <label class="field"><span>Subtitle background opacity ({subtitleOpacity}%)</span>
             <input type="range" min="0" max="100" bind:value={subtitleOpacity} disabled={!!busy} />
           </label>
+          <label class="field"><span>Active word color</span><input type="color" bind:value={activeColor} disabled={!!busy} /></label>
           <label class="field"><span>Stroke color</span><input type="color" bind:value={stroke} disabled={!!busy} /></label>
           <label class="field"><span>Stroke width (px)</span>
             <input type="number" min="0" max="12" bind:value={strokeWidth} placeholder="Auto" disabled={!!busy} />
           </label>
+          <div class="caption-demo full-width" role="img" aria-label="Subtitle style preview"
+            style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>
+            {@render captionSample(.55)}
+          </div>
           <div class="actions">
             <label class="field"><span>Text color</span><input type="color" bind:value={color} disabled={!!busy} /></label>
             <label class="field"><span>Font size</span><input type="range" min="16" max="144" bind:value={size} disabled={!!busy} /></label>
@@ -702,6 +805,26 @@
         <h2>Segments</h2>
         <span class="field-help">{moments.length} {moments.length === 1 ? 'segment' : 'segments'}</span>
       </div>
+      {#if previewItem && watchUrl && previewEmbedUrl}
+          <div class="inline-preview" aria-label="Segment preview player">
+            <div class="section-header">
+              <strong class="mono">{timecode(previewItem.start_ms)} → {timecode(previewItem.end_ms)}</strong>
+              <div class="actions">
+                <a class="button compact" href={youtubeTimestamp(watchUrl, previewItem.start_ms)} target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
+                <button type="button" class="button compact" onclick={() => { previewItem = undefined; }}>Close</button>
+              </div>
+            </div>
+            {#key previewEmbedUrl}
+              <iframe
+                src={previewEmbedUrl}
+                title={`Preview ${timecode(previewItem.start_ms)} to ${timecode(previewItem.end_ms)}`}
+                allow="autoplay; encrypted-media; picture-in-picture"
+                allowfullscreen
+                referrerpolicy="strict-origin-when-cross-origin"
+              ></iframe>
+            {/key}
+          </div>
+      {/if}
       {#if moments.length}
         {@render momentList()}
       {:else}
@@ -734,12 +857,15 @@
   .row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .field > label { font-size: .86rem; font-weight: 600; }
   .field > .field-help { font-size: .78rem; line-height: 1.35; }
+  .speaker-toggle { display: flex; justify-content: space-between; gap: .5rem; }
+  .speaker-toggle[aria-checked="true"] { border-color: var(--accent); color: var(--accent); }
   .field input:disabled { color: var(--muted); opacity: .65; }
   .preview-row { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: .85rem; align-items: center; }
   .preview-strip { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); gap: .75rem; align-items: center; }
   .preview {
     inline-size: 100%; aspect-ratio: 9 / 16; position: relative; display: grid; place-items: center; overflow: clip;
     border-radius: .55rem; border: 1px solid var(--border); background: #101116; font-size: .7rem;
+    container-type: inline-size;
   }
   .preview.split { align-content: start; padding-block-start: .35rem; }
   .facecam { position: absolute; inset-block-end: 0; block-size: 25%; inline-size: 100%; display: grid; place-items: center; background: #303246; font-size: .55rem; text-align: center; }
@@ -747,10 +873,27 @@
     position: absolute; inset-inline: 0; font-weight: 700; text-align: center; line-height: 1.05;
   }
   .title-preview {
-    display: grid; align-items: center; block-size: 11%; padding-inline: .15rem; overflow: clip; font-size: .55rem;
-    overflow-wrap: anywhere;
+    display: grid; place-items: center; block-size: 11%; overflow: clip; font-weight: 400;
   }
-  .sample { transform: translateY(-50%); padding: .12rem .15rem; text-shadow: 0 1px 3px #000; }
+  .title-demo { display: grid; place-items: center; min-block-size: 3rem; background: var(--field); color: white; }
+  .full-title-text {
+    display: grid; place-items: center; inline-size: 100%; block-size: 100%; padding: .2em .4em;
+    text-align: center; overflow-wrap: anywhere;
+  }
+  .sample { transform: translateY(-50%); padding: .12rem .15rem; }
+  .caption-demo { padding: .85rem; text-align: center; overflow: hidden; }
+  .caption-sample {
+    line-height: 1.1; font-weight: 400; paint-order: stroke fill;
+    -webkit-text-stroke: var(--ink-outline) var(--ink-stroke);
+  }
+  .caption-sample.animotion { text-shadow: .07em .11em var(--ink-stroke); }
+  .active-word { display: inline-block; transform: scale(1.1); }
+  .pop-word { display: inline-block; transform: scale(1.15); }
+  .pending-word { opacity: .2; }
+  .boxed-word {
+    display: inline-block; padding: .08em .22em; border-radius: .2em;
+    background: var(--ink-active);
+  }
   .moment-actions { justify-content: start; align-items: end; }
   .moment-actions .field { flex: 1 1 8rem; max-inline-size: 12rem; }
   .moment-list { list-style: none; margin: 0; padding: 0; max-block-size: 13rem; overflow: auto; scrollbar-width: thin; scrollbar-color: #55586a transparent; scrollbar-gutter: stable; }
@@ -760,6 +903,14 @@
   .moment-label strong { overflow-wrap: anywhere; }
   .moment-links { flex-shrink: 0; }
   .segment-panel .section-header { margin-block-end: .6rem; }
+  .inline-preview {
+    margin-block-end: .75rem; padding: .6rem; border: 1px solid #40354e;
+    border-radius: .65rem; background: #110f1e;
+  }
+  .inline-preview iframe {
+    display: block; inline-size: 100%; aspect-ratio: 16 / 9;
+    border: 0; border-radius: .45rem; background: #000;
+  }
   .segment-panel .moment-list { display: grid; gap: .45rem; max-block-size: min(43vh, 27rem); }
   .segment-panel .moment {
     display: grid; grid-template-columns: clamp(4.25rem, 16%, 7rem) minmax(0, 1fr) auto; gap: .65rem;

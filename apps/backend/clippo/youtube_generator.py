@@ -10,15 +10,18 @@ from sqlalchemy.orm import Session
 
 from .captions import CaptionStyle, Effect as CaptionEffect, HexColor
 from .contracts import ExportInput, ExportView, Name, TrimInput
-from .db import Clip, ClipGeneration, EditorRevision, Export, Job, LibraryAsset, Source, Transcript, YouTubeSource
-from .editor import Aspect, Document, Layer, validate_document
+from .db import Clip, ClipGeneration, EditorRevision, Export, Job, Source, Transcript, YouTubeSource
+from .editor import Aspect, Document, Layer, TextBackground, validate_document
+from .library_fonts import get_font
 from .media import MAX_DURATION_MS
 from .project_admin import live_project
 from .providers import asr_available, resolve_model
 from .youtube_clip import MAX_SEGMENT_MS, yt_dlp_path
 from .youtube_heatmap import HeatmapView, find_moments
 
-Layout = Literal["center", "split-left", "split-right", "auto"]
+CropAnchor = Literal["center", "left", "right"]
+Layout = Literal[CropAnchor, "split-left", "split-right", "auto", "person"]
+CROP_ANCHOR_X = {"center": .5, "left": 0.0, "right": 1.0}
 TITLE_HEIGHT = .11
 TITLE_TOP = {"top": .08, "center": (1 - TITLE_HEIGHT) / 2, "bottom": .81}
 
@@ -27,12 +30,15 @@ class TitleOverlay(BaseModel):
     text: Name
     position: Literal["top", "center", "bottom"] = "top"
     background_opacity: int = Field(default=0, ge=0, le=100)
+    background_style: TextBackground | None = None
+    size: int | None = Field(default=None, ge=12, le=160)
 
 
 class GenerateInput(BaseModel):
     request_id: UUID
     clips: list[TrimInput] = Field(min_length=1, max_length=10)
     layout: Layout = "center"
+    speaker_fallback: CropAnchor | None = None
     aspect: Aspect = "9:16"
     captions: CaptionStyle | None = None
     title_overlay: TitleOverlay | None = None
@@ -58,13 +64,15 @@ class YouTubeClipInput(BaseModel):
     request_id: UUID
     clips: list[TrimInput] = Field(min_length=1, max_length=10)
     layout: Layout = "center"
+    speaker_fallback: CropAnchor | None = None
     aspect: Aspect = "9:16"
     captions: YouTubeCaptionOptions | None = None
     title_overlay: TitleOverlay | None = None
 
 
 def document_for(values: GenerateInput) -> Document:
-    layers = [Layer(id="video", kind="video")]
+    anchor = (values.speaker_fallback or "center") if values.layout in ("auto", "person") else values.layout
+    layers = [Layer(id="video", kind="video", anchor_x=CROP_ANCHOR_X.get(anchor, .5))]
     if values.layout in ("split-left", "split-right"):
         layers[0].h = .75
         layers.append(Layer(
@@ -74,7 +82,8 @@ def document_for(values: GenerateInput) -> Document:
     if title := values.title_overlay:
         layers.append(Layer(
             id="title", kind="text", text=title.text, y=TITLE_TOP[title.position], h=TITLE_HEIGHT,
-            size=48, background_opacity=title.background_opacity,
+            size=title.size or (36 if title.background_style == "compact" else 48),
+            background_opacity=title.background_opacity, background_style=title.background_style,
         ))
     return Document(aspect=values.aspect, layers=layers, captions=values.captions)
 
@@ -135,8 +144,7 @@ def register(api, engine):
 
             if caption_payload:
                 if font_id := caption_payload.get("font_id"):
-                    asset = db.get(LibraryAsset, font_id)
-                    if asset is None or asset.kind != "fonts":
+                    if get_font(db, font_id) is None:
                         raise ApiError(422, "invalid_font", "Choose a font uploaded to Clippo's library.")
                 if transcript_id := caption_payload.get("transcript_id"):
                     transcript = db.get(Transcript, transcript_id)
@@ -145,6 +153,7 @@ def register(api, engine):
 
             document = document_for(GenerateInput(
                 request_id=values.request_id, clips=values.clips, layout=values.layout,
+                speaker_fallback=values.speaker_fallback,
                 aspect=values.aspect, captions=None, title_overlay=values.title_overlay,
             ))
             exports = []
@@ -216,7 +225,7 @@ def register(api, engine):
                 exports.append(queue_export(
                     db,
                     ExportInput(clip_id=clip.id, expected_revision=clip.revision),
-                    job_config={"layout": values.layout} if values.layout == "auto" else None,
+                    job_config={"layout": values.layout} if values.layout in ("auto", "person") else None,
                 ))
             db.add(ClipGeneration(
                 id=request_id, source_id=source_id, request=payload, export_ids=[item.id for item in exports],

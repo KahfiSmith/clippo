@@ -1045,7 +1045,7 @@ export interface components {
              * @default word-highlight
              * @enum {string}
              */
-            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box";
+            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box" | "animotion" | "typewriter";
             /**
              * Fill
              * @default #FFFFFF
@@ -1257,7 +1257,9 @@ export interface components {
              * @default center
              * @enum {string}
              */
-            layout: "center" | "split-left" | "split-right" | "auto";
+            layout: "center" | "left" | "right" | "split-left" | "split-right" | "auto" | "person";
+            /** Speaker Fallback */
+            speaker_fallback?: ("center" | "left" | "right") | null;
             /**
              * Aspect
              * @default 9:16
@@ -1376,6 +1378,8 @@ export interface components {
              * @default 0
              */
             background_opacity: number;
+            /** Background Style */
+            background_style?: ("full" | "compact") | null;
             /** Asset Id */
             asset_id?: string | null;
             /**
@@ -1631,6 +1635,10 @@ export interface components {
              * @default 0
              */
             background_opacity: number;
+            /** Background Style */
+            background_style?: ("full" | "compact") | null;
+            /** Size */
+            size?: number | null;
         };
         /** TranscribeInput */
         TranscribeInput: {
@@ -1798,7 +1806,7 @@ export interface components {
              * @default static
              * @enum {string}
              */
-            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box";
+            effect: "static" | "word-highlight" | "word-pop" | "word-reveal" | "highlight-box" | "animotion" | "typewriter";
             /**
              * Fill
              * @default #FFFFFF
@@ -1856,7 +1864,9 @@ export interface components {
              * @default center
              * @enum {string}
              */
-            layout: "center" | "split-left" | "split-right" | "auto";
+            layout: "center" | "left" | "right" | "split-left" | "split-right" | "auto" | "person";
+            /** Speaker Fallback */
+            speaker_fallback?: ("center" | "left" | "right") | null;
             /**
              * Aspect
              * @default 9:16

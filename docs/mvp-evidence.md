@@ -1,5 +1,7 @@
 # Integrated MVP Evidence
 
+This page records the original MVP verification run and its provider limits at the time. See [Local Operations](operations.md) and the [API Contract](api.md) for the current Clipper, export, and provider behavior.
+
 ## Local Handoff
 
 Run `./scripts/dev.sh built` from the integrated release branch and open <http://127.0.0.1:8765>. Follow the first-test flow in the [README](../README.md).

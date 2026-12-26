@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from .captions import CaptionStyle, Painter, project_words
 from .contracts import Name
 from .db import Clip, EditorRevision, Template, TemplateVersion, Transcript, Source
+from .library_fonts import BUILTIN_FONTS, library_path
 from .media import MediaError
 from .editor_render import render
 from .editor import Aspect, Color, Document, Layer, assets_for, default_document, snapshot, validate_document
@@ -243,7 +244,8 @@ def register(api, engine, settings):
             if item.layout.caption_style is not None:
                 doc.captions = CaptionStyle(transcript_id="template", **item.layout.caption_style)
             try:
-                data = pack(item, assets_for(db, doc), settings)
+                assets = assets_for(db, doc)
+                data = pack(item, {id: asset for id, asset in assets.items() if id not in BUILTIN_FONTS}, settings)
             except ValueError as exc:
                 raise ApiError(422, "template_bundle", str(exc)) from exc
             return Response(data, media_type="application/zip", headers={
@@ -319,7 +321,7 @@ def register(api, engine, settings):
                 raise ApiError(409, "source_not_ready", "Wait for the source preview.")
             proxy = settings.media_path("proxies", source.proxy_id)
             start, duration = clip.start_ms, clip.end_ms - clip.start_ms
-            paths = {key: settings.media_path(item.kind, item.id, item.suffix)
+            paths = {key: library_path(settings, item)
                      for key, item in assets_for(db, document).items()}
             style = document.captions
             words = project_words(db, style, source.id, clip.start_ms, clip.end_ms) if style else []

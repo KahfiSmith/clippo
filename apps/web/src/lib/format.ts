@@ -33,6 +33,24 @@ export function youtubeTimestamp(watchUrl: string, ms: number): string {
   return url.href;
 }
 
+export function youtubeEmbedUrl(watchUrl: string, startMs: number, endMs: number): string | null {
+  try {
+    const id = new URL(watchUrl).searchParams.get('v') ?? '';
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+    const start = Math.max(0, Math.floor(startMs / 1000));
+    const end = Math.max(start + 1, Math.ceil(endMs / 1000));
+    const params = new URLSearchParams({
+      start: String(start),
+      end: String(end),
+      autoplay: '1',
+      rel: '0'
+    });
+    return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?${params}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Parse a manual timestamp string into seconds.
  * Supports:

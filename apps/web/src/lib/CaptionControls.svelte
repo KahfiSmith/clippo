@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { api, errorMessage, request, type Transcript, type TranscriptSegment, type TranscriptWord } from './api/client';
   import { timecode } from './format';
+  import { animotion } from './captionPresets';
   import type { components } from './api/schema';
   type Style = NonNullable<components['schemas']['Document']['captions']>;
   type Library = components['schemas']['LibraryView'];
@@ -17,7 +18,7 @@
   let previous = $state('');
   let error = $state('');
   let busy = $state(false);
-  const effects = ['static', 'word-highlight', 'word-pop', 'word-reveal', 'highlight-box'] as const;
+  const effects = ['static', 'word-highlight', 'word-pop', 'word-reveal', 'typewriter', 'highlight-box'] as const;
   const word = $derived(words.find((item) => item.ordinal === selectedWord));
   const key = $derived(`${selectedCue}.${selectedWord}`);
   const edit = $derived(style?.overrides?.[key] ?? (word ? {
@@ -111,7 +112,11 @@
   {#if style}
     <div class="time-fields">
       <label class="field"><span>Caption effect</span><select value={style.effect}
-        onchange={(event) => patch({effect:event.currentTarget.value as Style['effect']})}>
+        onchange={(event) => {
+          const effect = event.currentTarget.value as Style['effect'];
+          patch(effect === 'animotion' ? animotion : { effect });
+        }}>
+        <option value="animotion">Animotion</option>
         {#each effects as effect (effect)}<option value={effect}>{effect.replaceAll('-', ' ')}</option>{/each}
       </select></label>
       <label class="field"><span>Font</span><select value={style.font_id ?? ''}
