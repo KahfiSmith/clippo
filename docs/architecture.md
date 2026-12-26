@@ -34,7 +34,7 @@ flowchart LR
 2. Direct generation queues a job and a revision snapshot for each range. The worker downloads the segment with yt-dlp and FFmpeg. It can retry a failed transfer with HLS once, isolating partial files and sharing one deadline. The worker probes the segment and can transcribe it locally when captions are requested.
 3. The worker applies the chosen crop, title, and captions and publishes a verified MP4 through the same export library. Follow speaker uses YuNet faces and audio-gated mouth motion. Follow person combines the face detector with optical flow across the face and upper torso, then interpolates a rate-limited horizontal crop path. A fixed crop keeps the selected anchor for the entire clip.
 
-If a matching local MP4 is attached, generation reads that managed source and uses the local render path. The full title and subtitle controls are available for local media.
+If a matching local MP4 is attached, generation reads that managed source and uses the local render path. Direct YouTube and local-media generation share the title and subtitle controls in the Clipper.
 
 ## Milestones
 

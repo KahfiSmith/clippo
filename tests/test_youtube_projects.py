@@ -11,9 +11,12 @@ import httpx
 import pytest
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
+from sqlalchemy.orm import Session
 
 from clippo.captions import CaptionStyle, Painter, Word
+from clippo.db import Export, Job, open_engine
 from clippo.editor_render import graphics_file
+from clippo.providers import asr_available
 from clippo.youtube_generator import GenerateInput, document_for
 from clippo.youtube_heatmap import heatmap_moments, video_metadata
 
@@ -118,6 +121,8 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
             expect(page.get_by_role("button", name="Generate clips")).to_be_disabled()
             page.get_by_role("button", name="Add to moments").first.click()
             expect(page.get_by_role("button", name="Copy timestamp")).to_be_visible()
+            page.get_by_text("Title & subtitles", exact=True).click()
+            page.get_by_label("Subtitle", exact=True).select_option(label="podcast.srt")
 
             mismatch = attach_reference(client, project_route, fixture_video[0], auth)
             assert mismatch.status_code == 202, mismatch.text
@@ -295,6 +300,80 @@ def test_youtube_preview_uses_the_range_and_stops_at_its_end(settings, tmp_path)
         browser.close()
 
 
+def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tmp_path, monkeypatch):
+    chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome or not (settings.web_root / "200.html").is_file():
+        pytest.skip("Build the web app and install Chrome to run the packaged workflow.")
+    if not asr_available():
+        pytest.skip("Install the ASR extra to exercise automatic subtitles.")
+
+    # The API checks that a downloader exists. Keep the worker off so nothing is fetched.
+    downloader = tmp_path / "yt-dlp"
+    downloader.write_text("#!/bin/sh\nexit 1\n")
+    downloader.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
+    with packaged_app(tmp_path, get_port(), with_worker=False) as url, httpx.Client(base_url=url) as client, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=chrome)
+        page = browser.new_page()
+        page.route("https://i.ytimg.com/**", lambda route: route.abort())
+        page.goto(url)
+        page.get_by_label("YouTube URL").fill("https://youtu.be/abcdefghijk")
+        page.get_by_label("Mode", exact=True).select_option("manual")
+        page.get_by_label("Start time").fill("12:00")
+        page.get_by_label("End time").fill("12:45")
+        page.get_by_role("button", name="Add moment").click()
+
+        page.get_by_text("Title & subtitles", exact=True).click()
+        page.get_by_label("Subtitle", exact=True).select_option("auto")
+        page.get_by_label("Model (Whisper)").select_option("tiny")
+        page.get_by_text("Subtitle styling", exact=True).click()
+        page.get_by_label("Caption style").select_option("typewriter")
+        page.get_by_label("Font Subtitle").select_option(label="Montserrat Bold")
+        page.get_by_label("Stroke width (px)").fill("4")
+        page.get_by_label("Subtitle Location").select_option("top")
+        page.get_by_text("Title overlay", exact=True).click()
+        page.get_by_label("Title text").fill("Podcast highlight")
+        page.get_by_role("button", name="Use center strip").click()
+        expect(page.get_by_label("Layout preview").get_by_text("Podcast highlight")).to_be_visible()
+        expect(page.get_by_role("img", name="Subtitle style preview")).to_be_visible()
+        expect(page.get_by_role("button", name="YouTube link")).to_have_attribute("aria-pressed", "true")
+        expect(page.get_by_label("Video file")).to_have_count(0)
+
+        with page.expect_response(lambda response: response.url.endswith("/youtube/clips")
+                                  and response.request.method == "POST") as queued:
+            page.get_by_role("button", name="Generate clips").click()
+        result = queued.value
+        assert result.status == 202
+        payload = result.request.post_data_json
+        assert [(clip["start_ms"], clip["end_ms"]) for clip in payload["clips"]] == [(720_000, 765_000)]
+        assert payload["captions"]["whisper_model"] == "tiny"
+        assert payload["captions"]["font_id"] == "folder-montserrat-bold"
+        assert payload["captions"]["effect"] == "typewriter"
+        assert payload["captions"]["stroke_width"] == 4
+        assert payload["captions"]["y"] == .16
+        assert payload["title_overlay"]["position"] == "center"
+
+        projects = client.get("/api/v1/projects").json()
+        assert len(projects) == 1
+        project = client.get(f"/api/v1/projects/{projects[0]['id']}").json()
+        assert project["source"]["proxy_id"] is None
+        export, = project["exports"]
+        assert export["job"]["state"] == "queued"
+        engine = open_engine(settings)
+        try:
+            with Session(engine) as db:
+                saved = db.get(Export, export["id"])
+                job = db.get(Job, export["job"]["id"])
+                assert saved.document["layers"][1]["text"] == "Podcast highlight"
+                assert saved.document["layers"][1]["background_style"] == "compact"
+                assert job.config["captions"]["font_id"] == "folder-montserrat-bold"
+                assert job.config["captions"]["whisper_model"] == "tiny"
+        finally:
+            engine.dispose()
+        browser.close()
+
+
 def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_video, tmp_path):
     chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
     if not chrome or not (settings.web_root / "200.html").is_file():
@@ -349,7 +428,8 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         expect(page.get_by_role("button", name="Generate clips")).to_be_enabled()
         expect(page.get_by_role("heading", name="Clip settings")).to_have_count(0)
         expect(page.get_by_label("Video file")).to_have_count(0)
-        expect(page.get_by_role("link", name="Font & auto subtitles")).to_have_attribute("href", "/?source=local")
+        expect(page.get_by_text("Title & subtitles", exact=True)).to_be_visible()
+        expect(page.get_by_label("Title text")).to_be_hidden()
         assert client.get(route).json()["exports"] == []
 
         attached = attach_reference(client, route, fixture_video[0], auth)
@@ -435,8 +515,8 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         page.route("https://i.ytimg.com/**", lambda intercepted: intercepted.abort())
         page.goto(url)
         expect(page.get_by_role("switch", name="Auto framing")).to_be_checked()
-        page.get_by_role("button", name="Font & auto subtitles").click()
-        expect(page.get_by_label("Video file")).to_be_focused()
+        page.get_by_role("button", name="Local MP4").click()
+        expect(page.get_by_label("Video file")).to_be_visible()
         expect(page.get_by_label("Stroke width (px)")).to_be_visible()
         expect(page.get_by_label("Project name")).to_have_count(0)
         page.get_by_label("Ratio", exact=True).select_option("1:1")

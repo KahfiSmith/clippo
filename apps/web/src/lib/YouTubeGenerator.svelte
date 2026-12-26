@@ -30,7 +30,7 @@
 
   let {
     sourceId, watchUrl, proxyUrl, mediaReady, mediaDuration, hasAudio, transcript,
-    localMode = false, workspace = false, sourcePending = false, prepareReference, onChooseLocal, onGenerated
+    localMode = false, workspace = false, sourcePending = false, prepareReference, onGenerated
   }: {
     sourceId?: string;
     watchUrl?: string;
@@ -43,7 +43,6 @@
     workspace?: boolean;
     sourcePending?: boolean;
     prepareReference?: () => Promise<string>;
-    onChooseLocal?: () => void;
     onGenerated: () => Promise<void>;
   } = $props();
 
@@ -85,11 +84,12 @@
   let previewKey = $state<string>();
   const previewItem = $derived(moments.find((item) => key(item) === previewKey));
   let restored = $state(false);
+  let clipStylingOpen = $state(false);
   let subtitleStylingOpen = $state(false);
   let active = true;
   const key = (item: Range) => `${item.start_ms}-${item.end_ms}`;
-  const settingsVisible = $derived(mediaReady || localMode);
-  const youtubeClipMode = $derived(!localMode && !mediaReady);
+  const hasLocalMediaLayout = $derived(mediaReady || localMode);
+  const youtubeClipMode = $derived(!hasLocalMediaLayout);
   const scanFormId = $derived(!localMode && searchMode === 'heatmap' ? 'clipper-scan' : undefined);
   const thumbnail = $derived(watchUrl ? `https://i.ytimg.com/vi/${encodeURIComponent(new URL(watchUrl).searchParams.get('v') ?? '')}/mqdefault.jpg` : undefined);
   const selected = $derived(moments.filter((item) => picked.includes(key(item))));
@@ -139,14 +139,18 @@
   });
   onDestroy(() => { active = false; });
 
-  async function loadRenderSettings() {
+  $effect(() => {
+    if (hasLocalMediaLayout) clipStylingOpen = true;
+  });
+
+  async function loadRenderSettings(id: string | undefined, ready: boolean) {
     try {
       const [versions, library, speech] = await Promise.all([
-        sourceId && mediaReady ? api.transcripts(sourceId).then((result) => result.items) : Promise.resolve([]),
+        id && (!localMode || ready) ? api.transcripts(id).then((result) => result.items) : Promise.resolve([]),
         request<Schema['LibraryView'][]>('/library/fonts'),
         request<Schema['AsrStatusView']>('/providers/asr')
       ]);
-      if (!active) return;
+      if (!active || id !== sourceId || ready !== mediaReady) return;
       transcripts = versions;
       fonts = library;
       asrAvailable = speech.available;
@@ -154,16 +158,12 @@
       localAsrModel = speech.local_model ?? null;
       if (!asrModels.includes(whisperModel)) whisperModel = speech.default_model;
     } catch (cause) {
-      if (active) error = errorMessage(cause);
+      if (active && id === sourceId && ready === mediaReady) error = errorMessage(cause);
     }
   }
 
   $effect(() => {
-    if (restored) {
-      void sourceId;
-      void mediaReady;
-      void loadRenderSettings();
-    }
+    if (restored) void loadRenderSettings(sourceId, mediaReady);
   });
 
   $effect(() => {
@@ -437,7 +437,7 @@
   <ul class="moment-list" aria-label="Available moments">
     {#each moments as item (key(item))}
       <li class="moment">
-        {#if !settingsVisible && thumbnail}
+        {#if !hasLocalMediaLayout && thumbnail}
           <div class="segment-thumbnail">
             <img src={thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" />
             <span class="mono">{timecode(item.start_ms)}</span>
@@ -456,7 +456,7 @@
         </label>
         {#if proxyUrl || watchUrl}
           <div class="actions moment-links">
-            {#if !settingsVisible && item.score !== undefined}
+            {#if !hasLocalMediaLayout && item.score !== undefined}
               <span class="score" aria-label="Most Replayed score {item.score.toFixed(2)}">{item.score.toFixed(2)}</span>
             {/if}
             <button type="button" class="button compact"
@@ -478,6 +478,22 @@
   </ul>
 {/snippet}
 
+{#snippet layoutPreview()}
+  <div class={['preview', { split: layout === 'split-left' || layout === 'split-right' }]} style:aspect-ratio={aspect.replace(':', ' / ')} aria-label="Layout preview">
+    <span>{aspect}</span>
+    {#if layout === 'split-left' || layout === 'split-right'}<span class="facecam">Facecam · {layout === 'split-left' ? 'left' : 'right'}</span>{/if}
+    {#if title.text.trim()}
+      <div class="title-preview" style:top={`${titleTop[title.position]}%`}>
+        {@render previewTitle(`${titleSize / 7.2}cqw`)}
+      </div>
+    {/if}
+    {#if captionMode !== 'off'}
+      <span class="sample" style:top={`${captionY * 100}%`}
+        style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>{@render captionSample(1 / 7)}</span>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet segmentPreview()}
   {#if previewItem && (proxyUrl || watchUrl)}
     <section class="inline-preview" aria-label="Segment preview player">
@@ -497,14 +513,14 @@
   {/if}
 {/snippet}
 
-<section id="youtube-generator" class={['generator', { 'reference-review': !settingsVisible }]}
+<section id="youtube-generator" class={['generator', { 'reference-review': !hasLocalMediaLayout }]}
   aria-label={localMode ? 'Local clip generator' : mediaReady ? 'YouTube clip generator' : 'YouTube timestamp review'}>
   {#if !localMode && searchMode === 'heatmap'}
     <form id="clipper-scan" class="scan-form-anchor" onsubmit={find}></form>
   {/if}
 
   <section class="pane form-pane stack">
-    {#if !settingsVisible && watchUrl}
+    {#if !hasLocalMediaLayout && watchUrl}
       <div class="reference-source">
         {#if thumbnail}<img src={thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" />{/if}
         <div>
@@ -518,7 +534,7 @@
           <a class="source-link" href={watchUrl} target="_blank" rel="noopener noreferrer">Watch source on YouTube ↗</a>
         </div>
       </div>
-    {:else if settingsVisible}
+    {:else if hasLocalMediaLayout}
       <div class="section-header">
         <h2>{localMode ? 'Clip ranges' : 'Find moments'}</h2>
         {#if watchUrl}
@@ -531,19 +547,7 @@
       {@render manualFields()}
       {#if moments.length}{@render momentList()}{@render segmentPreview()}{/if}
       <div class="preview-row">
-        <div class={['preview', { split: layout === 'split-left' || layout === 'split-right' }]} style:aspect-ratio={aspect.replace(':', ' / ')} aria-label="Layout preview">
-          <span>{aspect}</span>
-          {#if layout === 'split-left' || layout === 'split-right'}<span class="facecam">Facecam · {layout === 'split-left' ? 'left' : 'right'}</span>{/if}
-          {#if title.text.trim()}
-            <div class="title-preview" style:top={`${titleTop[title.position]}%`}>
-              {@render previewTitle(`${titleSize / 7.2}cqw`)}
-            </div>
-          {/if}
-          {#if captionMode !== 'off'}
-            <span class="sample" style:top={`${captionY * 100}%`}
-              style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>{@render captionSample(1 / 7)}</span>
-          {/if}
-        </div>
+        {@render layoutPreview()}
         {@render ratioField()}
       </div>
     {:else}
@@ -563,26 +567,14 @@
         {@render manualFields()}
       {/if}
 
-      {#if settingsVisible && moments.length}
+      {#if hasLocalMediaLayout && moments.length}
         {@render momentList()}
         {@render segmentPreview()}
       {/if}
 
-      {#if settingsVisible}
+      {#if hasLocalMediaLayout}
         <div class="preview-strip">
-          <div class={['preview', { split: layout === 'split-left' || layout === 'split-right' }]} style:aspect-ratio={aspect.replace(':', ' / ')} aria-label="Layout preview">
-            <span>{aspect}</span>
-            {#if layout === 'split-left' || layout === 'split-right'}<span class="facecam">Facecam · {layout === 'split-left' ? 'left' : 'right'}</span>{/if}
-            {#if title.text.trim()}
-              <div class="title-preview" style:top={`${titleTop[title.position]}%`}>
-                {@render previewTitle(`${titleSize / 7.2}cqw`)}
-              </div>
-            {/if}
-            {#if captionMode !== 'off'}
-              <span class="sample" style:top={`${captionY * 100}%`}
-              style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>{@render captionSample(1 / 7)}</span>
-            {/if}
-          </div>
+          {@render layoutPreview()}
           <p class="field-help">Live framing preview for exported clips from the attached local MP4.</p>
         </div>
       {/if}
@@ -633,125 +625,140 @@
       </div>
     </div>
 
-    <div class="form-row row-3">
-      <div class="field">
-        <label for="generator-subtitle">Subtitle</label>
-        <select id="generator-subtitle" name="subtitle" bind:value={captionMode} disabled={!!busy} aria-describedby="generator-subtitle-help">
-          <option value="off">Off</option>
-          <option value="auto" disabled={!asrAvailable}>Automatic · local Whisper</option>
-          {#each versions as version (version.id)}<option value={version.id}>{version.name}</option>{/each}
-        </select>
-        <span id="generator-subtitle-help" class="field-help">When enabled, captions are burned into exported local MP4 clips.</span>
-      </div>
-      <div class="field">
-        <label for="generator-whisper-model">Model (Whisper)</label>
-        <select id="generator-whisper-model" name="whisper_model" bind:value={whisperModel} disabled={!!busy || !asrAvailable}
-          aria-describedby="generator-whisper-help">
-          {#each asrModels as model (model)}
-            <option value={model}>{localAsrModel && model === localAsrModel ? `${model} (local)` : model}</option>
-          {/each}
-        </select>
-        <span id="generator-whisper-help" class="field-help">
-          {#if asrAvailable}
-            Auto-detects language and downloads the selected model on first run (cached locally). Larger models are more accurate but heavier.
-          {:else}
-            Install faster-whisper (restart via ./scripts/dev.sh) to enable automatic subtitles.
-          {/if}
-        </span>
-      </div>
-      <div class="field">
-        <label for="generator-font">Font Subtitle</label>
-        <select id="generator-font" name="font_id" bind:value={fontId} disabled={!!busy} aria-describedby="generator-font-help">
-          <option value="">Default</option>
-          {#each fonts as font (font.id)}<option value={font.id}>{font.name}</option>{/each}
-        </select>
-        <span id="generator-font-help" class="field-help">Includes Fredoka, Nunito, Montserrat, Plus Jakarta Sans, and Roboto. Drop extra .ttf/.otf into apps/backend/clippo/fonts/.</span>
-      </div>
-    </div>
-
-    <div class="field">
-      <label for="generator-subtitle-location">Subtitle Location</label>
-      <select id="generator-subtitle-location" name="subtitle_position" bind:value={subtitlePosition} disabled={!!busy} aria-describedby="generator-subtitle-location-help">
-        <option value="top">Top</option>
-        <option value="center">Center</option>
-        <option value="bottom">Bottom</option>
-      </select>
-      <span id="generator-subtitle-location-help" class="field-help">Bottom feels natural for Shorts. Center sits more prominently on screen.</span>
-    </div>
-
-    <div class="disclosures">
-      <details class="disclosure">
-        <summary>Title overlay</summary>
-        <div class="subtitle-fields">
-          <label class="field full-width"><span>Title text</span>
-            <input type="text" maxlength="120" placeholder="e.g. The moment everything changed" bind:value={title.text} disabled={!!busy} />
-          </label>
-          <label class="field"><span id="generator-title-position-label">Title position</span>
-            <select aria-labelledby="generator-title-position-label" bind:value={title.position} disabled={!!busy}>
-              <option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option>
+    <details class="styling-panel" bind:open={clipStylingOpen}>
+      <summary>Title &amp; subtitles</summary>
+      <div class="stack styling-content">
+        {#if youtubeClipMode}
+          <div class="preview-strip">
+            {@render layoutPreview()}
+            <p class="field-help">Layout preview for the selected output ratio.</p>
+          </div>
+        {/if}
+        <div class="form-row row-3">
+          <div class="field">
+            <label for="generator-subtitle">Subtitle</label>
+            <select id="generator-subtitle" name="subtitle" bind:value={captionMode} disabled={!!busy} aria-describedby="generator-subtitle-help">
+              <option value="off">Off</option>
+              <option value="auto" disabled={!asrAvailable}>Automatic · local Whisper</option>
+              {#each versions as version (version.id)}<option value={version.id}>{version.name}</option>{/each}
             </select>
-          </label>
-          <label class="field"><span>Title background opacity ({title.background_opacity}%)</span>
-            <input type="range" min="0" max="100" bind:value={title.background_opacity} disabled={!!busy} />
-          </label>
-          <label class="field"><span>Title background</span>
-            <select value={title.background_style ?? 'full'} disabled={!!busy}
-              onchange={(event) => { title.background_style = event.currentTarget.value as Title['background_style']; }}>
-              <option value="compact">Compact strip</option><option value="full">Full width</option>
+            <span id="generator-subtitle-help" class="field-help">{youtubeClipMode
+              ? 'Automatic subtitles transcribe the audio of each selected YouTube segment.'
+              : 'When enabled, captions are burned into exported MP4 clips.'}</span>
+          </div>
+          <div class="field">
+            <label for="generator-whisper-model">Model (Whisper)</label>
+            <select id="generator-whisper-model" name="whisper_model" bind:value={whisperModel} disabled={!!busy || !asrAvailable || captionMode !== 'auto'}
+              aria-describedby="generator-whisper-help">
+              {#each asrModels as model (model)}
+                <option value={model}>{localAsrModel && model === localAsrModel ? `${model} (local)` : model}</option>
+              {/each}
             </select>
-          </label>
-          <label class="field"><span>Title font size ({titleSize}px)</span>
-            <input type="range" min="12" max="96" value={titleSize} disabled={!!busy}
-              oninput={(event) => { title.size = event.currentTarget.valueAsNumber; }} />
-          </label>
-          {#if title.text.trim()}
-            <div class="title-demo full-width" role="img" aria-label="Title style preview">
-              {@render previewTitle(`${titleSize * .55}px`)}
+            <span id="generator-whisper-help" class="field-help">
+              {#if asrAvailable}
+                Auto-detects language and downloads the selected model on first run (cached locally). Larger models are more accurate but heavier.
+              {:else}
+                Install faster-whisper (restart via ./scripts/dev.sh) to enable automatic subtitles.
+              {/if}
+            </span>
+          </div>
+          <div class="field">
+            <label for="generator-font">Font Subtitle</label>
+            <select id="generator-font" name="font_id" bind:value={fontId} disabled={!!busy} aria-describedby="generator-font-help">
+              <option value="">Default</option>
+              {#each fonts as font (font.id)}<option value={font.id}>{font.name}</option>{/each}
+            </select>
+            <span id="generator-font-help" class="field-help">Includes Fredoka, Nunito, Montserrat, Plus Jakarta Sans, and Roboto. Drop extra .ttf/.otf into apps/backend/clippo/fonts/.</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="generator-subtitle-location">Subtitle Location</label>
+          <select id="generator-subtitle-location" name="subtitle_position" bind:value={subtitlePosition} disabled={!!busy} aria-describedby="generator-subtitle-location-help">
+            <option value="top">Top</option>
+            <option value="center">Center</option>
+            <option value="bottom">Bottom</option>
+          </select>
+          <span id="generator-subtitle-location-help" class="field-help">Bottom feels natural for Shorts. Center sits more prominently on screen.</span>
+        </div>
+
+        <div class="disclosures">
+          <details class="disclosure">
+            <summary>Title overlay</summary>
+            <div class="subtitle-fields">
+              <label class="field full-width"><span>Title text</span>
+                <input type="text" maxlength="120" placeholder="e.g. The moment everything changed" bind:value={title.text} disabled={!!busy} />
+              </label>
+              <label class="field"><span id="generator-title-position-label">Title position</span>
+                <select aria-labelledby="generator-title-position-label" bind:value={title.position} disabled={!!busy}>
+                  <option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option>
+                </select>
+              </label>
+              <label class="field"><span>Title background opacity ({title.background_opacity}%)</span>
+                <input type="range" min="0" max="100" bind:value={title.background_opacity} disabled={!!busy} />
+              </label>
+              <label class="field"><span>Title background</span>
+                <select value={title.background_style ?? 'full'} disabled={!!busy}
+                  onchange={(event) => { title.background_style = event.currentTarget.value as Title['background_style']; }}>
+                  <option value="compact">Compact strip</option><option value="full">Full width</option>
+                </select>
+              </label>
+              <label class="field"><span>Title font size ({titleSize}px)</span>
+                <input type="range" min="12" max="96" value={titleSize} disabled={!!busy}
+                  oninput={(event) => { title.size = event.currentTarget.valueAsNumber; }} />
+              </label>
+              {#if title.text.trim()}
+                <div class="title-demo full-width" role="img" aria-label="Title style preview">
+                  {@render previewTitle(`${titleSize * .55}px`)}
+                </div>
+              {/if}
+              <div class="actions">
+                <button class="button compact" type="button" disabled={!!busy}
+                  onclick={() => { title.position = 'center'; title.background_opacity = 60; }}>Use center strip</button>
+              </div>
             </div>
-          {/if}
-          <div class="actions">
-            <button class="button compact" type="button" disabled={!!busy}
-              onclick={() => { title.position = 'center'; title.background_opacity = 60; }}>Use center strip</button>
-          </div>
-        </div>
-      </details>
+          </details>
 
-      <details class="disclosure" bind:open={subtitleStylingOpen}>
-        <summary>Subtitle styling</summary>
-        <div class="subtitle-fields">
-          {#if !asrAvailable}<p class="field-help">Restart via ./scripts/dev.sh to install faster-whisper for automatic subtitles, or import a transcript.</p>{/if}
-          <label class="field"><span id="generator-captionEffect-label">Caption style</span>
-            <select aria-labelledby="generator-captionEffect-label" value={captionEffect} disabled={!!busy}
-              onchange={(event) => chooseCaptionEffect(event.currentTarget.value as Effect)}>
-              <option value="animotion">Animotion</option>
-              <option value="static">Static</option>
-              <option value="word-highlight">Word highlight</option>
-              <option value="word-pop">Word pop</option>
-              <option value="word-reveal">Word reveal</option>
-              <option value="typewriter">Typewriter</option>
-              <option value="highlight-box">Highlight box</option>
-            </select>
-          </label>
-          <label class="field"><span>Subtitle background opacity ({subtitleOpacity}%)</span>
-            <input type="range" min="0" max="100" bind:value={subtitleOpacity} disabled={!!busy} />
-          </label>
-          <label class="field"><span>Active word color</span><input type="color" bind:value={activeColor} disabled={!!busy} /></label>
-          <label class="field"><span>Stroke color</span><input type="color" bind:value={stroke} disabled={!!busy} /></label>
-          <label class="field"><span>Stroke width (px)</span>
-            <input type="number" min="0" max="12" bind:value={strokeWidth} placeholder="Auto" disabled={!!busy} />
-          </label>
-          <div class="caption-demo full-width" role="img" aria-label="Subtitle style preview"
-            style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>
-            {@render captionSample(.55)}
-          </div>
-          <div class="actions">
-            <label class="field"><span>Text color</span><input type="color" bind:value={color} disabled={!!busy} /></label>
-            <label class="field"><span>Font size</span><input type="range" min="16" max="144" bind:value={size} disabled={!!busy} /></label>
-          </div>
+          <details class="disclosure" bind:open={subtitleStylingOpen}>
+            <summary>Subtitle styling</summary>
+            <div class="subtitle-fields">
+              {#if !asrAvailable}<p class="field-help">Restart via ./scripts/dev.sh to install faster-whisper for automatic subtitles, or import a transcript.</p>{/if}
+              <label class="field"><span id="generator-captionEffect-label">Caption style</span>
+                <select aria-labelledby="generator-captionEffect-label" value={captionEffect} disabled={!!busy}
+                  onchange={(event) => chooseCaptionEffect(event.currentTarget.value as Effect)}>
+                  <option value="animotion">Animotion</option>
+                  <option value="static">Static</option>
+                  <option value="word-highlight">Word highlight</option>
+                  <option value="word-pop">Word pop</option>
+                  <option value="word-reveal">Word reveal</option>
+                  <option value="typewriter">Typewriter</option>
+                  <option value="highlight-box">Highlight box</option>
+                </select>
+              </label>
+              <label class="field"><span>Subtitle background opacity ({subtitleOpacity}%)</span>
+                <input type="range" min="0" max="100" bind:value={subtitleOpacity} disabled={!!busy} />
+              </label>
+              <label class="field"><span>Active word color</span><input type="color" bind:value={activeColor} disabled={!!busy} /></label>
+              <label class="field"><span>Stroke color</span><input type="color" bind:value={stroke} disabled={!!busy} /></label>
+              <label class="field"><span>Stroke width (px)</span>
+                <input type="number" min="0" max="12" bind:value={strokeWidth} placeholder="Auto" disabled={!!busy} />
+              </label>
+              <div class="caption-demo full-width" role="img" aria-label="Subtitle style preview"
+                style:background-color={`rgb(0 0 0 / ${subtitleOpacity}%)`}>
+                {@render captionSample(.55)}
+              </div>
+              <div class="actions">
+                <label class="field"><span>Text color</span><input type="color" bind:value={color} disabled={!!busy} /></label>
+                <label class="field"><span>Font size</span><input type="range" min="16" max="144" bind:value={size} disabled={!!busy} /></label>
+              </div>
+            </div>
+          </details>
         </div>
-      </details>
+      </div>
+    </details>
 
-      {#if !localMode && searchMode === 'heatmap'}
+    {#if !localMode && searchMode === 'heatmap'}
+      <div class="disclosures">
         <details class="disclosure">
           <summary>Clip length ({seconds}s)</summary>
           <div class="subtitle-fields">
@@ -764,8 +771,8 @@
           <summary>Add timestamp</summary>
           {@render manualFields()}
         </details>
-      {/if}
-    </div>
+      </div>
+    {/if}
 
     {#if heatmapStatus === 'no_markers'}
       <p class="muted">No Most Replayed moments were available. Add a custom timestamp instead.</p>
@@ -784,19 +791,10 @@
         <button type="button" class="button primary" onclick={generate} disabled={!canGenerate}>
           {busy === 'generate' ? 'Preparing clips…' : 'Generate clips'}
         </button>
-        {#if !settingsVisible}
+        {#if !hasLocalMediaLayout}
           <div class="ratio-guide" role="img" aria-label={`${aspect} aspect ratio guide`}>
             <span style:aspect-ratio={aspect.replace(':', ' / ')}></span>
             <p class="field-help">{aspect} framing guide</p>
-          </div>
-        {/if}
-        {#if !settingsVisible}
-          <div class="local-shortcut">
-            {#if onChooseLocal}
-              <button type="button" class="button compact" disabled={!!busy} onclick={onChooseLocal}>Font &amp; auto subtitles</button>
-            {:else}
-              <a class="button compact" href="/?source=local">Font &amp; auto subtitles</a>
-            {/if}
           </div>
         {/if}
       </div>
@@ -822,7 +820,7 @@
     </div>
   </section>
 
-  {#if !settingsVisible}
+  {#if !hasLocalMediaLayout}
     <section class="panel segment-panel" aria-label="Segments">
       <div class="section-header">
         <h2>Segments</h2>
@@ -924,6 +922,9 @@
     background: #000c; border-radius: .25rem; font-size: .65rem;
   }
   .score { color: var(--accent); padding: .12rem .38rem; border: 1px solid #66507e; border-radius: 1rem; font-size: .74rem; }
+  .styling-panel { padding: .65rem .75rem; border: 1px solid var(--border); border-radius: .65rem; }
+  .styling-panel > summary { cursor: pointer; font-size: .9rem; font-weight: 650; }
+  .styling-content { margin-block-start: .75rem; }
   .disclosures { display: flex; flex-direction: column; gap: .3rem; padding-block-start: .25rem; border-block-start: 1px solid var(--border); }
   .disclosure { min-inline-size: 0; font-size: .85rem; }
   .disclosure summary { cursor: pointer; padding-block: .28rem; font-weight: 620; }
@@ -936,12 +937,10 @@
   .action-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
   .ratio-guide { display: flex; align-items: center; gap: .45rem; color: var(--muted); }
   .ratio-guide span { block-size: 1.5rem; border: 1px solid var(--accent); border-radius: .2rem; }
-  .local-shortcut { margin-inline-start: auto; }
   .action-help { font-size: .8rem; line-height: 1.35; }
   @media (max-width: 720px) {
     .row-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .row-3 > :last-child { grid-column: 1 / -1; }
-    .local-shortcut { margin-inline-start: 0; }
   }
   @media (max-width: 520px) {
     .pane { padding: .85rem; }
