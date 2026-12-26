@@ -19,15 +19,16 @@ Both commands run directly on your machine and start the API on port 8765 and th
 
 1. Paste a URL, choose an output ratio and crop, and select **Scan heatmap** for public Most Replayed moments. Choose **Custom start/end** to add a range manually.
 2. In **Segments**, select the ranges you want. **Preview → Play segment** plays the selected range in an embedded YouTube player when the video allows embedding. The progress bar shows the segment duration, including any padding already in the range. **YouTube ↗** opens the original at the start time, and **Copy** copies the timestamp URL.
-3. Choose **Generate clips** to download and render the selected ranges. Each segment can be up to 10 minutes. Use videos you have permission to use. Open **Exports** for job progress and exported MP4s.
+3. Open **Title & subtitles** to set a title or add captions. Choose **Automatic · local Whisper** and a model, or pick an imported transcript from the same project. Set font, stroke, subtitle position, and title style before export.
+4. Choose **Generate clips** to download and render the selected ranges. Each segment can be up to 10 minutes. Use videos you have permission to use. Open **Exports** for job progress and exported MP4s.
 
-The direct YouTube form includes crop, auto framing, and ratio. To use the title and subtitle styling controls in the web app, choose **Font & auto subtitles** to switch to **Local MP4**, then import an authorized recording. A YouTube project with an attached, matching local source also shows those controls.
+The layout and style previews show how the selected settings will look. The segment player previews the source timing. Automatic captions for a YouTube link transcribe the audio of each downloaded segment.
 
-### Local MP4 and styling
+### Local MP4 and shared styling
 
 1. Import a recording, enter times as seconds or timecodes such as `23:48`, and select **Add moment**. Use **Preview → Play segment** to play just that range before selecting it for export.
 2. Set the ratio and crop. **Auto framing** offers **Follow speaker** for mouth movement with audio activity and **Follow person** for visual motion. **Center**, **Left**, and **Right** set the fallback anchor when tracking is on and the fixed crop when it is off. Split layouts keep the gameplay and facecam framing fixed.
-3. Open **Title overlay** for position, size, and opacity. **Compact strip** fits the text and wraps to two lines. **Full width** fills the layer horizontally. **Use center strip** sets the title in the center with 60% background opacity.
+3. Under **Title & subtitles**, open **Title overlay** for position, size, and opacity. **Compact strip** fits the text and wraps to two lines. **Full width** fills the layer horizontally. **Use center strip** sets the title in the center with 60% background opacity.
 4. Choose **Automatic · local Whisper** or a timed transcript under **Subtitle**. Import transcripts in **Transcript tools**. Set **Subtitle Location**, then open **Subtitle styling** for font size, stroke, colors, and background opacity. **Animotion** sets Fredoka Bold, cream text, a dark outline, and terracotta word pops. **Typewriter** reveals letters progressively. The style and layout previews update as you edit.
 5. Select **Generate clips**, then use **Exports** to review and download the results. Set **Settings → Export folder** to save copies to a local directory.
 
