@@ -125,7 +125,7 @@
 <svelte:head><title>Clipper · Clippo</title></svelte:head>
 
 <div class={['clipper', { 'youtube-view': mode === 'youtube' }]}>
-  <div class="page-heading"><h1>Clipper</h1></div>
+  <h1 class="sr-only">Clipper</h1>
   <section class="panel stack source-panel" aria-label="Video source">
     <div class="section-header">
       <h2>Video source</h2>
