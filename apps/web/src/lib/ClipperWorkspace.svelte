@@ -178,6 +178,7 @@
   {#key workspaceKey}
     <YouTubeGenerator
       sourceId={source?.id} watchUrl={source?.youtube?.watch_url} localMode={mode === 'file'} workspace
+      proxyUrl={source?.proxy_id ? api.asset(source.proxy_id) : undefined}
       mediaReady={!!source?.proxy_id} mediaDuration={source?.metadata?.duration_ms ?? 0}
       hasAudio={source?.metadata?.has_audio ?? false} sourcePending={mode === 'file' && (busy || pendingImport)}
       prepareReference={mode === 'youtube' ? prepareReference : undefined}

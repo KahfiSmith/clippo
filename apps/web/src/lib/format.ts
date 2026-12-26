@@ -33,7 +33,9 @@ export function youtubeTimestamp(watchUrl: string, ms: number): string {
   return url.href;
 }
 
-export function youtubeEmbedUrl(watchUrl: string, startMs: number, endMs: number): string | null {
+export const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
+
+export function youtubeEmbedUrl(watchUrl: string, startMs: number, endMs: number, origin: string): string | null {
   try {
     const id = new URL(watchUrl).searchParams.get('v') ?? '';
     if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
@@ -42,10 +44,14 @@ export function youtubeEmbedUrl(watchUrl: string, startMs: number, endMs: number
     const params = new URLSearchParams({
       start: String(start),
       end: String(end),
-      autoplay: '1',
+      controls: '0',
+      disablekb: '1',
+      playsinline: '1',
+      enablejsapi: '1',
+      origin,
       rel: '0'
     });
-    return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?${params}`;
+    return `${YOUTUBE_EMBED_ORIGIN}/embed/${encodeURIComponent(id)}?${params}`;
   } catch {
     return null;
   }
