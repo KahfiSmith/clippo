@@ -14,10 +14,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .db import Clip, LibraryAsset, Transcript, TranscriptSegment, TranscriptWord
+from .library_fonts import BUILTIN_FONTS, get_font, library_path, local_fonts
 
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 WordKey = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,5}\.[0-9]{1,5}$")]
-Effect = Literal["static", "word-highlight", "word-pop", "word-reveal", "highlight-box"]
+Effect = Literal["static", "word-highlight", "word-pop", "word-reveal", "highlight-box", "animotion", "typewriter"]
 
 
 class WordEdit(BaseModel):
@@ -107,6 +108,11 @@ class Painter:
         if group:
             self.groups.append(tuple(group))
         self.starts = [group[0].start for group in self.groups]
+        self.ends = [max(word.end for word in group) for group in self.groups]
+        if style.effect == "animotion":
+            for index, end in enumerate(self.ends):
+                following = self.starts[index + 1] if index + 1 < len(self.starts) else end + 180
+                self.ends[index] = following if following - end < 450 else end + 180
 
     @lru_cache(maxsize=128)
     def font_at(self, size):
@@ -117,14 +123,28 @@ class Painter:
         if index < 0:
             return (-1, -1, 0)
         group = self.groups[index]
-        if ms >= max(word.end for word in group):
+        if ms >= self.ends[index]:
             return (-1, -1, 0)
         active = next((i for i, word in enumerate(group) if word.start <= ms < word.end), -1)
         effect = self.style.effect
         if effect == "word-reveal":
             active = sum(word.start <= ms for word in group) - 1
         scale = 0
-        if effect == "word-pop" and active >= 0:
+        if effect == "typewriter":
+            active = sum(word.start <= ms for word in group) - 1
+            if active >= 0:
+                word = group[active]
+                if ms >= word.end:
+                    scale = len(word.text)
+                else:
+                    span = max(1, word.end - word.start)
+                    ratio = (ms - word.start) / span
+                    scale = max(1, min(len(word.text), int(ratio * len(word.text)) + 1))
+        elif effect == "animotion":
+            active = next((i for i in range(len(group) - 1, -1, -1)
+                           if group[i].start <= ms < group[i].end + 60), -1)
+            scale = 10 if active >= 0 else 0
+        elif effect == "word-pop" and active >= 0:
             word = group[active]
             phase = min(1, (ms - word.start) / min(160, word.end - word.start))
             scale = round(15 * (1 - abs(2 * phase - 1)))
@@ -137,37 +157,52 @@ class Painter:
             return image
         group = self.groups[index]
         font = self.font
+        effect = self.style.effect
         lengths = [font.getlength(word.text) for word in group]
         total = sum(lengths) + (len(group) - 1) * self.gap
+        if effect == "animotion":
+            # Reserve space for the largest word's pop so the line stays centered.
+            total += max(lengths) * .10
         if total > self.width * .9:
             font = self.font_at(max(7, round(self.size * self.width * .88 / total)))
             lengths = [font.getlength(word.text) for word in group]
-            total = sum(lengths) + (len(group) - 1) * self.gap
+        total = sum(lengths) + (len(group) - 1) * self.gap
         x, y = (self.width - total) / 2, round(self.height * self.style.y)
         draw = ImageDraw.Draw(image)
         if self.style.background_opacity:
             alpha = round(self.style.background_opacity * 255 / 100)
             padding = round(font.size * .8)
             draw.rectangle((0, y - padding, self.width - 1, y + padding), fill=(0, 0, 0, alpha))
-        effect = self.style.effect
         stroke_width = self.style.stroke_width
         if stroke_width is None:
             stroke_width = max(1, font.size // 19)
         else:
             stroke_width = round(stroke_width * self.width / 720)
         for i, (word, length) in enumerate(zip(group, lengths)):
+            word_left = x
             center = x + length / 2
             x += length + self.gap
-            if effect == "word-reveal" and i > active:
+            if effect in ("word-reveal", "typewriter") and i > active:
                 continue
             chosen = i == active
-            color = self.style.active if chosen and effect == "word-highlight" else self.style.fill
+            if effect == "typewriter" and chosen:
+                partial = word.text[:max(0, scale)]
+                if not partial:
+                    continue
+                draw.text((word_left, y), partial, font=font, anchor="lm", fill=self.style.active,
+                          stroke_width=stroke_width, stroke_fill=self.style.stroke)
+                continue
+            color = self.style.active if chosen and effect in ("word-highlight", "animotion") else self.style.fill
             active_font = (self.font_at(max(7, round(font.size * (100 + scale) / 100)))
-                           if chosen and scale and effect == "word-pop" else font)
+                           if chosen and scale and effect in ("word-pop", "animotion") else font)
             if chosen and effect == "highlight-box":
                 box = draw.textbbox((center, y), word.text, font=font, anchor="mm")
                 draw.rounded_rectangle((box[0] - 7, box[1] - 5, box[2] + 7, box[3] + 5),
                                        radius=6, fill=self.style.active)
+            if effect == "animotion" and stroke_width:
+                dx, dy = round(font.size * .07), round(font.size * .11)
+                draw.text((center + dx, y + dy), word.text, font=active_font, anchor="mm",
+                          fill=self.style.stroke, stroke_width=stroke_width, stroke_fill=self.style.stroke)
             draw.text((center, y), word.text, font=active_font, anchor="mm", fill=color,
                       stroke_width=stroke_width, stroke_fill=self.style.stroke)
         return image
@@ -209,7 +244,9 @@ def register(api, engine, settings):
     def list_fonts():
         with Session(engine) as db:
             rows = db.scalars(select(LibraryAsset).filter_by(kind="fonts").order_by(LibraryAsset.name))
-            return [LibraryView.model_validate(item) for item in rows]
+            bundled = [LibraryView(id=id, name=spec[0], kind="fonts") for id, spec in BUILTIN_FONTS.items()]
+            dropped = [LibraryView(id=id, name=spec[0], kind="fonts") for id, spec in local_fonts().items()]
+            return [*bundled, *dropped, *(LibraryView.model_validate(item) for item in rows)]
 
     def save_font(data, name):
         if bytes(data[:4]) not in (b"OTTO", b"\x00\x01\x00\x00"):
@@ -242,9 +279,9 @@ def register(api, engine, settings):
             if style is None:
                 raise ApiError(404, "captions_missing", "This clip has no caption track.")
             words = project_words(db, style, clip.source_id, clip.start_ms, clip.end_ms)
-            font = db.get(LibraryAsset, style.font_id) if style.font_id else None
-        path = settings.media_path("fonts", font.id, font.suffix) if font else None
-        if path and not path.is_file():
+            font = get_font(db, style.font_id) if style.font_id else None
+        path = library_path(settings, font) if font else None
+        if style.font_id and (path is None or not path.is_file()):
             raise ApiError(404, "asset_missing", "The selected caption font is missing.")
         return Painter(words, style, *ASPECTS[doc.aspect], path)
 

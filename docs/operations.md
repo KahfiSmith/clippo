@@ -4,9 +4,12 @@ Use **Exports** to review job state and encoder progress and cancel active work 
 
 Use **Settings** for dependency and disk diagnostics. Inspect cleanup candidates before removal. Cleanup handles eligible unreferenced proxy, export, and temporary MP4 files when the queue is idle. Cleanup preserves registered files and stored source copies. It can remove eligible orphan sources and thumbnails left by an interrupted explicit deletion.
 
-## YouTube Exports
+## Exports and Providers
 
-Direct YouTube exports require yt-dlp on PATH and FFmpeg. Clippo tries an available HLS format once if the initial stream fails. Both attempts use the selected timestamps and share the same download time limit. If the export still fails, check its error for details about stream access, rate limits, network issues, or local tooling. After restarting the Clippo worker with a fix, retry the failed job from **Exports**.
+- **Settings → Export folder** accepts an absolute path writable by Clippo. Auto-save copies each newly completed render there. Use **Save to folder** in the Clipper for a finished clip, or **Download MP4** to save through the browser. Clippo keeps its managed render even when the optional copy fails.
+- A heatmap scan can return no markers or be unavailable. Use a manual range in either case. Direct YouTube rendering requires `yt-dlp` and FFmpeg on PATH, network access, and a video you have permission to use. Clippo tries an available HLS format once if the initial stream fails. Both attempts use the selected timestamps and share a timeout. Check the export error for details about stream access, rate limits, network issues, or local tooling. Use **Retry** in **Exports** after resolving the problem.
+- The launcher installs Faster Whisper. The first run with a named model may need network access. Set `CLIPPO_ASR_MODEL` to a local CTranslate2 model directory for preloaded transcription. Set `CLIPPO_YUNET_MODEL` to a local YuNet ONNX file for preloaded speaker tracking. A missing detector uses the selected fallback crop.
+- The Animotion fonts come with the Clippo installation. The asset bundle for an Animotion template references them by stable ID, and uploaded assets needed by a template travel with its bundle.
 
 ## Projects and Trash
 
@@ -26,3 +29,5 @@ CLIPPO_STORAGE=/path/to/new-storage ./scripts/dev.sh built
 ```
 
 A backup contains the SQLite snapshot, registered media and library files, and a checksum manifest. Restore checks SQLite integrity and asset checksums. Existing storage directories require a different restore destination.
+
+The external export folder and its destination preference are outside the backup. Configure the destination again after restoring, and back up external copies separately if needed.

@@ -15,8 +15,9 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .captions import CaptionStyle, Painter, Word, atlas, project_words
-from .db import Asset, Export, Job, LibraryAsset, Source
+from .db import Asset, Export, Job, Source
 from .editor_render import render
+from .library_fonts import get_font, library_path
 from .media import MediaError, probe, run_media, validate_output
 from .providers import asr_available, resolve_model
 from .transcripts import parse_transcript
@@ -186,8 +187,8 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
             caption_options = config.get("captions")
             font_asset = None
             if caption_options and caption_options.get("font_id"):
-                font_asset = db.get(LibraryAsset, caption_options["font_id"])
-                if font_asset is None or font_asset.kind != "fonts":
+                font_asset = get_font(db, caption_options["font_id"])
+                if font_asset is None:
                     raise MediaError("The selected subtitle font is no longer available.")
 
         video_id = config["video_id"]
@@ -210,7 +211,7 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
             paths = {}
             font_path = None
             if font_asset is not None:
-                candidate = settings.media_path(font_asset.kind, font_asset.id, font_asset.suffix)
+                candidate = library_path(settings, font_asset)
                 if not candidate.is_file() or file_hash(candidate, heartbeat) != font_asset.sha256:
                     raise MediaError("The selected subtitle font is missing or has changed.")
                 paths[font_asset.id] = candidate
@@ -266,11 +267,16 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
                         return atlas(painter, actual_duration_ms, directory, heartbeat)
 
             crop_x_expr = None
-            if config.get("layout") == "auto":
-                from .speaker_track import crop_x_expression, track_active_speaker
+            tracking_layout = config.get("layout")
+            if tracking_layout in ("auto", "person"):
+                from .speaker_track import crop_x_expression, track_reframe
 
                 update_lease(engine, claim, stage="tracking", progress_percent=40)
-                segments = track_active_speaker(downloaded, 0, actual_duration_ms, settings.root, heartbeat)
+                segments = track_reframe(
+                    downloaded, 0, actual_duration_ms, settings.root, heartbeat,
+                    fallback_x=document["layers"][0].get("anchor_x", .5),
+                    visual_only=tracking_layout == "person",
+                )
                 crop_x_expr = crop_x_expression(segments)
 
             update_lease(engine, claim, stage="encoding", progress_percent=45)

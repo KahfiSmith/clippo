@@ -5,7 +5,7 @@ Clippo targets a single user on a local machine. Video files, transcripts, fonts
 | Risk | Planned control |
 | --- | --- |
 | Cross-origin requests to localhost | Bind to loopback, validate Host and Origin, and require a nonce for mutations |
-| File access outside managed storage | Confine paths to the storage root, use opaque asset IDs, and check paths and symlinks |
+| File access outside managed storage | Resolve managed media by asset ID. Bundled fonts come from a fixed package catalog. Export copies use the destination explicitly set in Settings. |
 | Malicious media or fonts | Keep parsers updated and limit subprocess runtime and resources |
 | Injection through text or media filters | Render text safely and pass subprocess arguments as an array |
 | Oversized files or low disk space | Stream uploads with size limits, check space before processing, and require explicit cleanup |
@@ -21,6 +21,10 @@ M0 uses synthetic media and a local preview. The replay feasibility assessment r
 - Queue claims and output publication use lease tokens. FFmpeg runs as a bounded argument-list subprocess. Normal failures remove attempt output.
 
 See [M1 evidence](specs/m1-manual-clipping/05-evidence.md) for the verification scope. Parser isolation and broader recovery and cleanup verification are part of the M6 hardening work.
+
+## YouTube and Model Downloads
+
+Heatmap scanning reads bounded public watch-page HTML for a validated video ID. Direct YouTube exports invoke `yt-dlp` for the requested range using a canonical watch URL. Clippo disables playlists and browser-cookie import in that command and enables the downloader's GitHub EJS component. Named Whisper models and YuNet can also require a first-run network download. See [Local Operations](operations.md) for local model paths and provider requirements.
 
 ## Transcript Imports
 

@@ -5,13 +5,13 @@ Clippo is a local-first app for turning long videos into editable, exportable cl
 ## Reference Docs
 
 - [Architecture](architecture.md) — system boundaries, media flow, and milestones.
-- [API Contract](api.md) — draft local API for the manual clipping workflow.
+- [API Contract](api.md) — current local API for clipping, transcripts, captions, templates, and exports.
 - [Security](security.md) — trust boundaries and planned controls.
 - [Development Conventions](conventions.md) — media time, fixtures, and verification.
 - [Architecture Decision Records](adr/README.md) — design decisions and their status.
-- [MVP Completion](mvp-completion.md) — scope and end-to-end handoff gates.
-- [MVP Evidence](mvp-evidence.md) — integrated browser, render, and recovery checks.
-- [Local Operations](operations.md) — queue controls, cleanup, backup, and restore.
+- [MVP Completion](mvp-completion.md) — original delivery scope and handoff gates.
+- [MVP Evidence](mvp-evidence.md) — baseline browser, render, and recovery measurements.
+- [Local Operations](operations.md) — export folders, providers, queue controls, cleanup, backup, and restore.
 
 ## Spec-Driven Development
 

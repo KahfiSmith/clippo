@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from .contracts import MediaFacts
 from .db import Asset, Export, Job, Source, new_id, open_engine
+from .library_fonts import library_path
 from .media import MediaError, probe, transcode, validate_output
 from .storage import Settings, StorageError
 from .worker_health import mark_present
@@ -173,7 +174,7 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
             from .editor_render import render
             paths = {}
             for id, asset in library.items():
-                path = settings.media_path(asset.kind, id, asset.suffix)
+                path = library_path(settings, asset)
                 if not path.is_file() or file_hash(path, heartbeat) != asset.sha256:
                     raise MediaError("An editor asset is missing or has changed.")
                 paths[id] = path
@@ -187,11 +188,16 @@ def run_job(engine: Engine, settings: Settings, claim: Claim) -> None:
                     return atlas(painter, duration_ms, directory, heartbeat)
 
             crop_x_expr = None
-            if not importing and job_config.get("layout") == "auto":
-                from .speaker_track import crop_x_expression, track_active_speaker
+            tracking_layout = job_config.get("layout")
+            if not importing and tracking_layout in ("auto", "person"):
+                from .speaker_track import crop_x_expression, track_reframe
 
                 update_lease(engine, claim, stage="tracking")
-                segments = track_active_speaker(source_path, start_ms, duration_ms, settings.root, heartbeat)
+                segments = track_reframe(
+                    source_path, start_ms, duration_ms, settings.root, heartbeat,
+                    fallback_x=document["layers"][0].get("anchor_x", .5),
+                    visual_only=tracking_layout == "person",
+                )
                 crop_x_expr = crop_x_expression(segments)
 
             render(source_path, stage, heartbeat, start_ms, duration_ms, document, paths, track, resolution, report=report, crop_x_expr=crop_x_expr)

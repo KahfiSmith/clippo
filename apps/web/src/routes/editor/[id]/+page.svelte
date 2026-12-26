@@ -349,7 +349,8 @@
             {#if layer.kind === 'video' || (clipTime >= (layer.start_ms ?? 0) && clipTime < (layer.end_ms ?? draft.end_ms - draft.start_ms))}
               <div class="layer" style:left={`${geometry(layer).x * 100}%`} style:top={`${geometry(layer).y * 100}%`}
                 style:width={`${geometry(layer).w * 100}%`} style:height={`${geometry(layer).h * 100}%`}
-                style:background-color={layer.kind === 'text' ? `rgb(0 0 0 / ${layer.background_opacity ?? 0}%)` : undefined}>
+                style:background-color={layer.kind === 'text' && layer.background_style !== 'compact'
+                  ? `rgb(0 0 0 / ${layer.background_opacity ?? 0}%)` : undefined}>
                 {#if layer.kind === 'video'}
                   {#if primary === layer.id}
                     <!-- svelte-ignore a11y_media_has_caption -->
@@ -365,6 +366,11 @@
                   {/if}
                 {:else if layer.kind === 'image'}
                   <img src="/api/v1/library/{layer.asset_id}/content" alt="" style:object-fit={layer.fit} />
+                {:else if layer.background_style === 'compact'}
+                  <span class="compact-title-text" style:color={layer.color} style:font-size={`${(layer.size ?? 42) / 7.2}cqw`}
+                    style:background-color={`rgb(0 0 0 / ${layer.background_opacity ?? 0}%)`}>
+                    <span class="compact-title-words">{layer.text}</span>
+                  </span>
                 {:else}
                   <span style:color={layer.color} style:font-size={`${(layer.size ?? 42) / 7.2}cqw`}>{layer.text}</span>
                 {/if}
@@ -452,6 +458,16 @@
         {#if active.kind === 'text'}
           <label class="field"><span>Overlay text</span><input value={active.text} maxlength="400" onchange={(event) => patchLayer({text:event.currentTarget.value})} /></label>
           <label class="field"><span>Text color</span><input type="color" value={active.color} onchange={(event) => patchLayer({color:event.currentTarget.value})} /></label>
+          <label class="field"><span>Text size</span>
+            <input type="number" min="12" max="160" value={active.size ?? 42}
+              onchange={(event) => { if (event.currentTarget.validity.valid && event.currentTarget.value) patchLayer({size:event.currentTarget.valueAsNumber}); }} />
+          </label>
+          <label class="field"><span>Text background</span>
+            <select value={active.background_style ?? 'full'}
+              onchange={(event) => patchLayer({background_style:event.currentTarget.value as Layer['background_style']})}>
+              <option value="full">Full width</option><option value="compact">Compact strip</option>
+            </select>
+          </label>
           <label class="field"><span>Text background opacity ({active.background_opacity ?? 0}%)</span>
             <input type="range" min="0" max="100" value={active.background_opacity ?? 0}
               onchange={(event) => patchLayer({background_opacity:event.currentTarget.valueAsNumber})} />

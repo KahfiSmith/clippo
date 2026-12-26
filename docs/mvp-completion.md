@@ -1,5 +1,7 @@
 # MVP Completion
 
+This is the original delivery plan. See the [current documentation](README.md) for the live feature set and operating instructions.
+
 **Status** Integrated local build verified and ready for product-owner testing. The intended handoff is one runnable web application for product-owner testing after engineering verification of the remaining milestones.
 
 ## Starting Baseline
