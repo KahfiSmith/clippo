@@ -238,6 +238,7 @@
     {#key source.id}
       <YouTubeGenerator
         bind:this={generator} sourceId={source.id} {watchUrl} mediaReady={!!source.proxy_id}
+        proxyUrl={source.proxy_id ? api.asset(source.proxy_id) : undefined}
         mediaDuration={duration} hasAudio={source.metadata?.has_audio ?? false}
         transcript={imported?.sourceId === source.id ? imported.transcript : undefined} onGenerated={refresh}
       />

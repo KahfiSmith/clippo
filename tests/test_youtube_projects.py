@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
@@ -217,6 +218,83 @@ def test_compact_title_renders_tight_background_and_wraps_long_text(tmp_path):
         assert right - left <= 720 * .85 + 1 and 50 < bottom - top < 100
 
 
+def test_youtube_preview_uses_the_range_and_stops_at_its_end(settings, tmp_path):
+    chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome or not (settings.web_root / "200.html").is_file():
+        pytest.skip("Build the web app and install Chrome to run the packaged workflow.")
+
+    # A cross-origin player fixture exercises the iframe messages without downloading media.
+    frame_html = """<script>
+      const origin = new URLSearchParams(location.search).get('origin');
+      let id;
+      function send(event, info) {
+        parent.postMessage(JSON.stringify({id, event, info}), origin);
+      }
+      window.updatePosition = currentTime => send('infoDelivery', {currentTime, playerState: 1});
+      window.loads = [];
+      window.pauseCount = 0;
+      addEventListener('message', ({source, origin: sender, data}) => {
+        if (source !== parent || sender !== origin) return;
+        const message = JSON.parse(data);
+        id = message.id;
+        if (message.event === 'listening') {
+          send('initialDelivery', {currentTime: 0, playerState: -1});
+        } else if (message.func === 'loadVideoById') {
+          window.loads.push(message.args[0]);
+          window.updatePosition(message.args[0].startSeconds);
+        } else if (message.func === 'pauseVideo') {
+          window.pauseCount += 1;
+        }
+      });
+    </script>"""
+
+    with packaged_app(tmp_path, get_port(), with_worker=False) as url, httpx.Client(base_url=url) as client, sync_playwright() as pw:
+        auth = headers(client)
+        response = client.post("/api/v1/projects/youtube", headers=auth, json={"url": "https://youtu.be/abcdefghijk"})
+        response.raise_for_status()
+        project = response.json()
+        source_id = client.get(f"/api/v1/projects/{project['id']}").json()["source"]["id"]
+
+        browser = pw.chromium.launch(executable_path=chrome)
+        page = browser.new_page()
+        page.route("https://i.ytimg.com/**", lambda route: route.abort())
+        page.route("https://www.youtube-nocookie.com/embed/**", lambda route: route.fulfill(
+            content_type="text/html", body=frame_html,
+        ))
+        page.route(f"{url}/api/v1/sources/{source_id}/youtube/moments?seconds=45", lambda route: route.fulfill(
+            json={
+                "status": "available",
+                "moments": [
+                    {"start_ms": 720_250, "end_ms": 765_250, "score": .92},
+                    {"start_ms": 800_000, "end_ms": 830_000, "score": .8},
+                ],
+            },
+        ))
+        page.goto(f"{url}/projects/{project['id']}")
+        page.get_by_role("button", name="Scan heatmap").click()
+        moments = page.get_by_role("list", name="Available moments")
+        moments.get_by_role("button", name="Preview", exact=True).first.click()
+        section = page.get_by_role("region", name="Segment preview player")
+        expect(section.get_by_text("00:00.000 / 00:45.000", exact=True)).to_be_visible()
+        section.get_by_role("button", name="Play segment").click()
+        frame = page.frame(url=re.compile(r"https://www.youtube-nocookie.com/embed/"))
+        assert frame is not None
+        assert frame.evaluate("window.loads") == [{"videoId": "abcdefghijk", "startSeconds": 720.25, "endSeconds": 765.25}]
+        frame.evaluate("window.updatePosition(765.30)")
+        expect(section.get_by_role("button", name="Replay segment")).to_be_visible()
+        expect(section.get_by_role("progressbar")).to_have_attribute("value", "45000")
+        assert frame.evaluate("window.pauseCount") == 1
+
+        section.get_by_role("button", name="Replay segment").click()
+        expect(section.get_by_role("button", name="Pause segment")).to_be_visible()
+        assert frame.evaluate("window.loads.length") == 2
+        moments.get_by_role("button", name="Preview", exact=True).click()
+        expect(section.get_by_text("00:00.000 / 00:30.000", exact=True)).to_be_visible()
+        section.get_by_role("button", name="Close").click()
+        expect(section).to_have_count(0)
+        browser.close()
+
+
 def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_video, tmp_path):
     chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
     if not chrome or not (settings.web_root / "200.html").is_file():
@@ -370,6 +448,14 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         page.get_by_label("Start time").fill("0.5")
         page.get_by_label("End time").fill("2.9")
         page.get_by_role("button", name="Add moment").click()
+        page.get_by_role("list", name="Available moments").get_by_role("button", name="Preview", exact=True).click()
+        preview = page.get_by_role("region", name="Segment preview player")
+        expect(preview.get_by_text("00:00.000 / 00:02.400", exact=True)).to_be_visible()
+        preview.get_by_role("button", name="Play segment").click()
+        expect(preview.get_by_role("button", name="Replay segment")).to_be_visible(timeout=6_000)
+        player = preview.locator("video")
+        assert player.evaluate("video => video.paused && Math.abs(video.currentTime - 2.9) < .04")
+        preview.get_by_role("button", name="Close").click()
         follow = page.get_by_role("switch", name="Auto framing")
         expect(follow).to_be_checked()
         page.get_by_label("Tracking mode").select_option(label="Follow person")

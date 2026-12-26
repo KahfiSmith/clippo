@@ -2,8 +2,9 @@
   import { onDestroy, onMount } from 'svelte';
   import type { components } from './api/schema';
   import { api, errorMessage, request, send, type Job, type Transcript } from './api/client';
-  import { formatTimestampInput, parseTimestamp, timecode, youtubeEmbedUrl, youtubeTimestamp } from './format';
+  import { formatTimestampInput, parseTimestamp, timecode, youtubeTimestamp } from './format';
   import { animotion } from './captionPresets';
+  import SegmentPreview from './SegmentPreview.svelte';
 
   type Schema = components['schemas'];
   type Range = Schema['TrimInput'];
@@ -28,11 +29,12 @@
   };
 
   let {
-    sourceId, watchUrl, mediaReady, mediaDuration, hasAudio, transcript,
+    sourceId, watchUrl, proxyUrl, mediaReady, mediaDuration, hasAudio, transcript,
     localMode = false, workspace = false, sourcePending = false, prepareReference, onChooseLocal, onGenerated
   }: {
     sourceId?: string;
     watchUrl?: string;
+    proxyUrl?: string;
     mediaReady: boolean;
     mediaDuration: number;
     hasAudio: boolean;
@@ -80,10 +82,8 @@
   let error = $state('');
   let message = $state('');
   let pending = $state<Draft['pending']>();
-  let previewItem = $state<ReviewMoment>();
-  const previewEmbedUrl = $derived(
-    previewItem && watchUrl ? youtubeEmbedUrl(watchUrl, previewItem.start_ms, previewItem.end_ms) : null
-  );
+  let previewKey = $state<string>();
+  const previewItem = $derived(moments.find((item) => key(item) === previewKey));
   let restored = $state(false);
   let subtitleStylingOpen = $state(false);
   let active = true;
@@ -454,25 +454,47 @@
             onchange={(event) => toggle(item, event.currentTarget.checked)} />
           {@render momentTime()}
         </label>
-        {#if watchUrl}
+        {#if proxyUrl || watchUrl}
           <div class="actions moment-links">
             {#if !settingsVisible && item.score !== undefined}
               <span class="score" aria-label="Most Replayed score {item.score.toFixed(2)}">{item.score.toFixed(2)}</span>
             {/if}
             <button type="button" class="button compact"
-              aria-pressed={previewItem !== undefined && key(previewItem) === key(item)}
-              onclick={() => { previewItem = previewItem && key(previewItem) === key(item) ? undefined : item; }}>
-              {previewItem && key(previewItem) === key(item) ? 'Hide' : 'Preview'}
+              aria-pressed={previewKey === key(item)}
+              disabled={!!proxyUrl && item.end_ms > mediaDuration}
+              onclick={() => { previewKey = previewKey === key(item) ? undefined : key(item); }}>
+              {previewKey === key(item) ? 'Hide' : 'Preview'}
             </button>
-            <a class="button compact" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer"
-              aria-label="Open moment on YouTube">YouTube ↗</a>
-            <button type="button" class="button compact" aria-label="Copy timestamp" title="Copy timestamp link"
-              onclick={() => copyTimestamp(item)}>Copy</button>
+            {#if watchUrl}
+              <a class="button compact" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer"
+                aria-label="Open moment on YouTube">YouTube ↗</a>
+              <button type="button" class="button compact" aria-label="Copy timestamp" title="Copy timestamp link"
+                onclick={() => copyTimestamp(item)}>Copy</button>
+            {/if}
           </div>
         {/if}
       </li>
     {/each}
   </ul>
+{/snippet}
+
+{#snippet segmentPreview()}
+  {#if previewItem && (proxyUrl || watchUrl)}
+    <section class="inline-preview" aria-label="Segment preview player">
+      <div class="section-header">
+        <strong class="mono">{timecode(previewItem.start_ms)} → {timecode(previewItem.end_ms)}</strong>
+        <div class="actions">
+          {#if watchUrl}
+            <a class="button compact" href={youtubeTimestamp(watchUrl, previewItem.start_ms)} target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
+          {/if}
+          <button type="button" class="button compact" onclick={() => { previewKey = undefined; }}>Close</button>
+        </div>
+      </div>
+      {#key `${proxyUrl ?? watchUrl}:${previewKey}`}
+        <SegmentPreview startMs={previewItem.start_ms} endMs={previewItem.end_ms} {proxyUrl} {watchUrl} />
+      {/key}
+    </section>
+  {/if}
 {/snippet}
 
 <section id="youtube-generator" class={['generator', { 'reference-review': !settingsVisible }]}
@@ -507,7 +529,7 @@
 
     {#if localMode}
       {@render manualFields()}
-      {#if moments.length}{@render momentList()}{/if}
+      {#if moments.length}{@render momentList()}{@render segmentPreview()}{/if}
       <div class="preview-row">
         <div class={['preview', { split: layout === 'split-left' || layout === 'split-right' }]} style:aspect-ratio={aspect.replace(':', ' / ')} aria-label="Layout preview">
           <span>{aspect}</span>
@@ -543,6 +565,7 @@
 
       {#if settingsVisible && moments.length}
         {@render momentList()}
+        {@render segmentPreview()}
       {/if}
 
       {#if settingsVisible}
@@ -805,26 +828,7 @@
         <h2>Segments</h2>
         <span class="field-help">{moments.length} {moments.length === 1 ? 'segment' : 'segments'}</span>
       </div>
-      {#if previewItem && watchUrl && previewEmbedUrl}
-          <div class="inline-preview" aria-label="Segment preview player">
-            <div class="section-header">
-              <strong class="mono">{timecode(previewItem.start_ms)} → {timecode(previewItem.end_ms)}</strong>
-              <div class="actions">
-                <a class="button compact" href={youtubeTimestamp(watchUrl, previewItem.start_ms)} target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
-                <button type="button" class="button compact" onclick={() => { previewItem = undefined; }}>Close</button>
-              </div>
-            </div>
-            {#key previewEmbedUrl}
-              <iframe
-                src={previewEmbedUrl}
-                title={`Preview ${timecode(previewItem.start_ms)} to ${timecode(previewItem.end_ms)}`}
-                allow="autoplay; encrypted-media; picture-in-picture"
-                allowfullscreen
-                referrerpolicy="strict-origin-when-cross-origin"
-              ></iframe>
-            {/key}
-          </div>
-      {/if}
+      {@render segmentPreview()}
       {#if moments.length}
         {@render momentList()}
       {:else}
@@ -906,10 +910,6 @@
   .inline-preview {
     margin-block-end: .75rem; padding: .6rem; border: 1px solid #40354e;
     border-radius: .65rem; background: #110f1e;
-  }
-  .inline-preview iframe {
-    display: block; inline-size: 100%; aspect-ratio: 16 / 9;
-    border: 0; border-radius: .45rem; background: #000;
   }
   .segment-panel .moment-list { display: grid; gap: .45rem; max-block-size: min(43vh, 27rem); }
   .segment-panel .moment {
