@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import type { components } from './api/schema';
   import { api, errorMessage, request, send, type Job, type Transcript } from './api/client';
-  import { formatTimestampInput, parseTimestamp, timecode, youtubeTimestamp } from './format';
+  import { formatTimestampInput, parseTimestamp, timecode, youtubeEmbedUrl, youtubeTimestamp } from './format';
   import { animotion } from './captionPresets';
 
   type Schema = components['schemas'];
@@ -80,6 +80,10 @@
   let error = $state('');
   let message = $state('');
   let pending = $state<Draft['pending']>();
+  let previewItem = $state<ReviewMoment>();
+  const previewEmbedUrl = $derived(
+    previewItem && watchUrl ? youtubeEmbedUrl(watchUrl, previewItem.start_ms, previewItem.end_ms) : null
+  );
   let restored = $state(false);
   let subtitleStylingOpen = $state(false);
   let active = true;
@@ -281,18 +285,6 @@
     picked = checked ? [...picked, id] : picked.filter((value) => value !== id);
   }
 
-  function uploadFont(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    input.value = '';
-    void perform('font', async () => {
-      const font = await api.uploadFont(file);
-      if (!fonts.some((item) => item.id === font.id)) fonts = [...fonts, font];
-      fontId = font.id;
-    });
-  }
-
   async function captionTranscript(id: string, mode: string) {
     if (mode !== 'auto') return mode;
     const chosenModel = whisperModel;
@@ -380,15 +372,24 @@
 </script>
 
 {#snippet captionSample(scale: number)}
-  <span class={['caption-sample', { animotion: captionEffect === 'animotion' }]}
+  <span class={['caption-sample', captionEffect]}
     style:color={color} style:font-family={previewFont || 'sans-serif'}
     style:font-size={`${size * scale}px`}
     style:--ink-stroke={stroke}
+    style:--ink-active={activeColor}
     style:--ink-outline={`${2 * (strokeWidth ?? Math.max(1, Math.floor(size / 19))) * scale}px`}>
     {#if captionEffect === 'animotion'}
       <span>Ini</span> <span class="active-word" style:color={activeColor}>contohnya</span>
+    {:else if captionEffect === 'word-highlight'}
+      <span>Ini</span> <span style:color={activeColor}>contohnya</span>
+    {:else if captionEffect === 'word-pop'}
+      <span>Ini</span> <span class="pop-word">contohnya</span>
+    {:else if captionEffect === 'word-reveal'}
+      <span>Ini</span> <span>contohnya</span> <span class="pending-word">nanti</span>
+    {:else if captionEffect === 'highlight-box'}
+      <span>Ini</span> <span class="boxed-word">contohnya</span>
     {:else}
-      Caption preview
+      <span>Ini contohnya</span>
     {/if}
   </span>
 {/snippet}
@@ -456,8 +457,13 @@
             {#if !settingsVisible && item.score !== undefined}
               <span class="score" aria-label="Most Replayed score {item.score.toFixed(2)}">{item.score.toFixed(2)}</span>
             {/if}
+            <button type="button" class="button compact"
+              aria-pressed={previewItem !== undefined && key(previewItem) === key(item)}
+              onclick={() => { previewItem = previewItem && key(previewItem) === key(item) ? undefined : item; }}>
+              {previewItem && key(previewItem) === key(item) ? 'Hide' : 'Preview'}
+            </button>
             <a class="button compact" href={youtubeTimestamp(watchUrl, item.start_ms)} target="_blank" rel="noopener noreferrer"
-              aria-label="Open moment on YouTube">Preview ↗</a>
+              aria-label="Open moment on YouTube">YouTube ↗</a>
             <button type="button" class="button compact" aria-label="Copy timestamp" title="Copy timestamp link"
               onclick={() => copyTimestamp(item)}>Copy</button>
           </div>
@@ -634,7 +640,7 @@
           <option value="">Default</option>
           {#each fonts as font (font.id)}<option value={font.id}>{font.name}</option>{/each}
         </select>
-        <span id="generator-font-help" class="field-help">Fredoka Bold and Nunito Black are included. Your uploaded fonts also appear here.</span>
+        <span id="generator-font-help" class="field-help">Fredoka Bold and Nunito Black are included. Drop extra .ttf or .otf files into apps/backend/clippo/fonts/.</span>
       </div>
     </div>
 
@@ -646,12 +652,6 @@
         <option value="bottom">Bottom</option>
       </select>
       <span id="generator-subtitle-location-help" class="field-help">Bottom feels natural for Shorts. Center sits more prominently on screen.</span>
-    </div>
-
-    <div class="field">
-      <label for="generator-font-upload">Upload font (optional)</label>
-      <input id="generator-font-upload" type="file" accept=".ttf,.otf" onchange={uploadFont} disabled={!!busy} aria-describedby="generator-font-upload-help" />
-      <span id="generator-font-upload-help" class="field-help">Choose a .ttf or .otf file for Clippo’s managed font library (max 8 MiB).</span>
     </div>
 
     <div class="disclosures">
@@ -802,6 +802,26 @@
         <h2>Segments</h2>
         <span class="field-help">{moments.length} {moments.length === 1 ? 'segment' : 'segments'}</span>
       </div>
+      {#if previewItem && watchUrl && previewEmbedUrl}
+          <div class="inline-preview" aria-label="Segment preview player">
+            <div class="section-header">
+              <strong class="mono">{timecode(previewItem.start_ms)} → {timecode(previewItem.end_ms)}</strong>
+              <div class="actions">
+                <a class="button compact" href={youtubeTimestamp(watchUrl, previewItem.start_ms)} target="_blank" rel="noopener noreferrer">Open on YouTube ↗</a>
+                <button type="button" class="button compact" onclick={() => { previewItem = undefined; }}>Close</button>
+              </div>
+            </div>
+            {#key previewEmbedUrl}
+              <iframe
+                src={previewEmbedUrl}
+                title={`Preview ${timecode(previewItem.start_ms)} to ${timecode(previewItem.end_ms)}`}
+                allow="autoplay; encrypted-media; picture-in-picture"
+                allowfullscreen
+                referrerpolicy="strict-origin-when-cross-origin"
+              ></iframe>
+            {/key}
+          </div>
+      {/if}
       {#if moments.length}
         {@render momentList()}
       {:else}
@@ -865,6 +885,12 @@
   }
   .caption-sample.animotion { text-shadow: .07em .11em var(--ink-stroke); }
   .active-word { display: inline-block; transform: scale(1.1); }
+  .pop-word { display: inline-block; transform: scale(1.15); }
+  .pending-word { opacity: .2; }
+  .boxed-word {
+    display: inline-block; padding: .08em .22em; border-radius: .2em;
+    background: var(--ink-active);
+  }
   .moment-actions { justify-content: start; align-items: end; }
   .moment-actions .field { flex: 1 1 8rem; max-inline-size: 12rem; }
   .moment-list { list-style: none; margin: 0; padding: 0; max-block-size: 13rem; overflow: auto; scrollbar-width: thin; scrollbar-color: #55586a transparent; scrollbar-gutter: stable; }
@@ -874,6 +900,14 @@
   .moment-label strong { overflow-wrap: anywhere; }
   .moment-links { flex-shrink: 0; }
   .segment-panel .section-header { margin-block-end: .6rem; }
+  .inline-preview {
+    margin-block-end: .75rem; padding: .6rem; border: 1px solid #40354e;
+    border-radius: .65rem; background: #110f1e;
+  }
+  .inline-preview iframe {
+    display: block; inline-size: 100%; aspect-ratio: 16 / 9;
+    border: 0; border-radius: .45rem; background: #000;
+  }
   .segment-panel .moment-list { display: grid; gap: .45rem; max-block-size: min(43vh, 27rem); }
   .segment-panel .moment {
     display: grid; grid-template-columns: clamp(4.25rem, 16%, 7rem) minmax(0, 1fr) auto; gap: .65rem;
