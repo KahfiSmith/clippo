@@ -31,8 +31,10 @@ flowchart LR
 ## YouTube Clip Workflow
 
 1. A project stores a canonical watch URL and video ID. The heatmap endpoint parses timing markers and video metadata from the public watch page.
-2. Generation creates a job and a revision snapshot for each range. The worker downloads the selected segment into temporary storage, probes it, and optionally transcribes it locally.
+2. Direct generation queues a job and a revision snapshot for each range. The worker downloads the segment with yt-dlp and FFmpeg. It can retry a failed transfer with HLS once, isolating partial files and sharing one deadline. The worker probes the segment and can transcribe it locally when captions are requested.
 3. The worker applies the chosen crop, title, and captions and publishes a verified MP4 through the same export library. Follow speaker uses YuNet faces and audio-gated mouth motion. Follow person combines the face detector with optical flow across the face and upper torso, then interpolates a rate-limited horizontal crop path. A fixed crop keeps the selected anchor for the entire clip.
+
+If a matching local MP4 is attached, generation reads that managed source and uses the local render path. The full title and subtitle controls are available for local media.
 
 ## Milestones
 
@@ -48,4 +50,4 @@ flowchart LR
 
 ## Editor and Rendering
 
-Candidate acceptance creates a manual clip. Editor saves use additive immutable document revisions. A render captures the current clip selection and document in its export row. The worker verifies the source and referenced assets before composing video. Editor caption frames, template frame previews, and the burn-in path share the Pillow rasterizer. The Clipper shows a live style sample before a transcript or media render exists. Shipped font files are immutable package assets. Uploaded fonts are tracked in the local library. Template application materializes a new editor revision per target after a batch revision check.
+Candidate acceptance creates a manual clip. Editor saves use additive immutable document revisions. A render captures the current clip selection and document in its export row. The worker verifies the source and referenced assets before composing video. Editor caption frames, template frame previews, and the burn-in path share the Pillow rasterizer. The Clipper shows a live style sample before a transcript or media render exists. The font catalog resolves built-in IDs, supported font files from the package font directory, and uploaded assets in the local library. The worker resolves the chosen font over the same catalog used by the browser. Template application materializes a new editor revision per target after a batch revision check.

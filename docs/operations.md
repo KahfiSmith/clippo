@@ -4,12 +4,23 @@ Use **Exports** to review job state and encoder progress and cancel active work 
 
 Use **Settings** for dependency and disk diagnostics. Inspect cleanup candidates before removal. Cleanup handles eligible unreferenced proxy, export, and temporary MP4 files when the queue is idle. Cleanup preserves registered files and stored source copies. It can remove eligible orphan sources and thumbnails left by an interrupted explicit deletion.
 
+## Starting and Restarting
+
+The launcher starts one API and one worker. Use `./scripts/dev.sh built` at <http://127.0.0.1:8765> or `./scripts/dev.sh` at <http://127.0.0.1:5173>. The development frontend forwards API requests to port 8765. If a second launch reports `address already in use`, stop the existing Clippo launcher with **Ctrl+C** before starting the new one.
+
+To apply updates, stop Clippo, update the checkout, then run the same launcher mode. The default data directory is `storage/` in the repository. Use the same `CLIPPO_STORAGE` value on restart if you configured a different directory.
+
 ## Exports and Providers
 
 - **Settings → Export folder** accepts an absolute path writable by Clippo. Auto-save copies each newly completed render there. Use **Save to folder** in the Clipper for a finished clip, or **Download MP4** to save through the browser. Clippo keeps its managed render even when the optional copy fails.
 - A heatmap scan can return no markers or be unavailable. Use a manual range in either case. Direct YouTube rendering requires `yt-dlp` and FFmpeg on PATH, network access, and a video you have permission to use. Clippo tries an available HLS format once if the initial stream fails. Both attempts use the selected timestamps and share a timeout. Check the export error for details about stream access, rate limits, network issues, or local tooling. Use **Retry** in **Exports** after resolving the problem.
 - The launcher installs Faster Whisper. The first run with a named model may need network access. Set `CLIPPO_ASR_MODEL` to a local CTranslate2 model directory for preloaded transcription. Set `CLIPPO_YUNET_MODEL` to a local YuNet ONNX file for preloaded speaker tracking. A missing detector uses the selected fallback crop.
-- The Animotion fonts come with the Clippo installation. The asset bundle for an Animotion template references them by stable ID, and uploaded assets needed by a template travel with its bundle.
+
+## Fonts
+
+Clippo includes eight fonts across Fredoka, Nunito, Montserrat, Plus Jakarta Sans, and Roboto. The Clipper reads additional TTF and OTF fonts from `apps/backend/clippo/fonts/`. Copy a font into that folder and reload Clippo to refresh the picker. The clip editor can also upload a font into managed storage.
+
+Portable template bundles reference Fredoka Bold and Nunito Black by their built-in IDs and include referenced fonts uploaded through the editor. Use those font sources for portable bundles. The storage backup includes uploaded library fonts. Back up custom files you add to the repository font folder separately.
 
 ## Projects and Trash
 
