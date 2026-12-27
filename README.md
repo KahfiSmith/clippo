@@ -19,7 +19,7 @@ Both commands run directly on your machine and start the API on port 8765 and th
 
 1. Paste a URL, choose an output ratio and crop, and select **Scan heatmap** for public Most Replayed moments. Choose **Custom start/end** to add a range manually.
 2. In **Segments**, select the ranges you want. **Preview → Play segment** plays the selected range in an embedded YouTube player when the video allows embedding. The progress bar shows the segment duration, including any padding already in the range. **YouTube ↗** opens the original at the start time, and **Copy** copies the timestamp URL.
-3. New clips default to **Automatic · local Whisper** with the `medium` model and **Roboto Bold** when transcription is available and the source has audio. Open **Title & subtitles** to change the model or styling, turn subtitles off, or select an imported transcript from the same project.
+3. New clips default to **Automatic · local Whisper** with the `medium` model, **Nunito Black**, and a **5 px** subtitle stroke when transcription is available and the source has audio. Open **Title & subtitles** to change the model or styling, turn subtitles off, or select an imported transcript from the same project.
 4. Choose **Generate clips** to download and render the selected ranges. Each segment can be up to 10 minutes. Use videos you have permission to use. Open **Exports** for job progress and exported MP4s.
 
 The layout and style previews show how the selected settings will look. The segment player previews the source timing. Automatic captions for a YouTube link transcribe the audio of each downloaded segment.
