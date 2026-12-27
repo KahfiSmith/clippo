@@ -64,7 +64,7 @@ See [the M2 spec](specs/m2-transcript-import/01-spec.md) for the Clippo JSON sch
 
 - `GET|PUT /clips/{id}/document` reads or saves a complete editor document with an expected revision. Manual trim clients can continue using `/clips/{id}/editor`.
 - `GET /clips/{id}/caption-frame` returns the shared raster layer for a saved frame. `GET /clips/{id}/caption-file` downloads plain text captions.
-- `GET /library/fonts` lists the bundled fonts, other supported fonts in the package font folder, and uploaded fonts. `POST /library/fonts` uploads a TTF or OTF. `GET /library/{id}/content` serves the font bytes used by preview. The `animotion` effect supports editable font and colors, while `typewriter` reveals letters progressively.
+- `GET /library/fonts` lists the bundled fonts, other supported fonts in the package font folder, and uploaded fonts. `POST /library/fonts` uploads a TTF or OTF. `GET /library/{id}/content` serves the font bytes used by preview. The `animotion` effect supports editable font and colors, while `typewriter` reveals letters progressively. The `single-word-pop` effect displays one timed word at a time, centered horizontally, and uses the selected `y` position.
 - `/templates` provides CRUD, JSON and portable asset bundles, and batch application. An apply request can preview the result before saving it. `POST /templates/{id}/preview-frame` provides a rendered PNG for one proposed clip.
 - `POST /exports/batch` captures the requested clip revisions and places independent jobs in the persistent queue.
 - `GET /jobs/events` streams activity snapshots with encoder progress. `GET /worker/status` reports the worker heartbeat. `POST /jobs/{id}/cancel` and `POST /jobs/{id}/retry` control eligible jobs.

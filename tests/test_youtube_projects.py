@@ -328,7 +328,12 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_label("Subtitle", exact=True).select_option("auto")
         page.get_by_label("Model (Whisper)").select_option("tiny")
         page.get_by_text("Subtitle styling", exact=True).click()
-        page.get_by_label("Caption style").select_option("typewriter")
+        page.get_by_label("Caption style").select_option("single-word-pop")
+        expect(page.get_by_label("Subtitle Location")).to_have_value("center")
+        sample = page.get_by_role("img", name="Subtitle style preview").locator(".single-pop-word")
+        expect(sample).to_have_count(1)
+        expect(sample).to_have_text("baru")
+        expect(sample).to_have_text("mulai.")
         page.get_by_label("Font Subtitle").select_option(label="Montserrat Bold")
         page.get_by_label("Stroke width (px)").fill("4")
         page.get_by_label("Subtitle Location").select_option("top")
@@ -349,7 +354,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         assert [(clip["start_ms"], clip["end_ms"]) for clip in payload["clips"]] == [(720_000, 765_000)]
         assert payload["captions"]["whisper_model"] == "tiny"
         assert payload["captions"]["font_id"] == "folder-montserrat-bold"
-        assert payload["captions"]["effect"] == "typewriter"
+        assert payload["captions"]["effect"] == "single-word-pop"
         assert payload["captions"]["stroke_width"] == 4
         assert payload["captions"]["y"] == .16
         assert payload["title_overlay"]["position"] == "center"
@@ -369,6 +374,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
                 assert saved.document["layers"][1]["background_style"] == "compact"
                 assert job.config["captions"]["font_id"] == "folder-montserrat-bold"
                 assert job.config["captions"]["whisper_model"] == "tiny"
+                assert job.config["captions"]["effect"] == "single-word-pop"
         finally:
             engine.dispose()
         browser.close()

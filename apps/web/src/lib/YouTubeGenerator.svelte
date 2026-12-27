@@ -3,7 +3,7 @@
   import type { components } from './api/schema';
   import { api, errorMessage, request, send, type Job, type Transcript } from './api/client';
   import { formatTimestampInput, parseTimestamp, timecode, youtubeTimestamp } from './format';
-  import { animotion } from './captionPresets';
+  import { animotion, singleWordPop } from './captionPresets';
   import SegmentPreview from './SegmentPreview.svelte';
 
   type Schema = components['schemas'];
@@ -18,7 +18,8 @@
   type Effect = NonNullable<Generation['captions']>['effect'];
   type Title = NonNullable<Generation['title_overlay']>;
   type Position = Title['position'];
-  const subtitleY: Record<Position, number> = { top: .16, center: .5, bottom: .78 };
+  const subtitleY: Record<Position, number> = { top: .16, center: singleWordPop.y, bottom: .78 };
+  const singleWordSample = ['Ini', 'baru', 'mulai.'];
   const titleTop: Record<Position, number> = { top: 8, center: 44.5, bottom: 81 };
   type Draft = {
     moments: ReviewMoment[]; video?: Heatmap['video']; picked: string[]; seconds: number; layout: Layout; captionMode: string;
@@ -65,6 +66,7 @@
   let strokeWidth = $state<number>();
   let size = $state(56);
   let captionEffect = $state<Effect>('static');
+  let singleWordIndex = $state(0);
   let subtitlePosition = $state<Position>('bottom');
   let subtitleOpacity = $state(0);
   let title = $state<Title>({ text: '', position: 'top', background_opacity: 0, background_style: 'compact', size: 36 });
@@ -189,8 +191,18 @@
     return () => { disposed = true; document.fonts.delete(face); };
   });
 
+  $effect(() => {
+    if (captionEffect !== singleWordPop.effect) return;
+    singleWordIndex = 0;
+    const timer = window.setInterval(() => {
+      singleWordIndex = (singleWordIndex + 1) % singleWordSample.length;
+    }, 620);
+    return () => window.clearInterval(timer);
+  });
+
   function chooseCaptionEffect(effect: Effect) {
     captionEffect = effect;
+    if (effect === singleWordPop.effect) subtitlePosition = 'center';
     if (effect !== 'animotion') return;
     fontId = animotion.font_id;
     color = animotion.fill;
@@ -384,6 +396,10 @@
       <span>Ini</span> <span style:color={activeColor}>contohnya</span>
     {:else if captionEffect === 'word-pop'}
       <span>Ini</span> <span class="pop-word">contohnya</span>
+    {:else if captionEffect === singleWordPop.effect}
+      {#key singleWordIndex}
+        <span class="single-pop-word">{singleWordSample[singleWordIndex]}</span>
+      {/key}
     {:else if captionEffect === 'word-reveal'}
       <span>Ini</span> <span>contohnya</span> <span class="pending-word">nanti</span>
     {:else if captionEffect === 'typewriter'}
@@ -730,6 +746,7 @@
                   <option value="static">Static</option>
                   <option value="word-highlight">Word highlight</option>
                   <option value="word-pop">Word pop</option>
+                  <option value={singleWordPop.effect}>Single Word Pop</option>
                   <option value="word-reveal">Word reveal</option>
                   <option value="typewriter">Typewriter</option>
                   <option value="highlight-box">Highlight box</option>
@@ -891,6 +908,14 @@
   .caption-sample.animotion { text-shadow: .07em .11em var(--ink-stroke); }
   .active-word { display: inline-block; transform: scale(1.1); }
   .pop-word { display: inline-block; transform: scale(1.15); }
+  .single-pop-word { display: inline-block; animation: single-word-pulse 220ms linear; }
+  @keyframes single-word-pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.22); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .single-pop-word { animation: none; }
+  }
   .pending-word { opacity: .2; }
   .boxed-word {
     display: inline-block; padding: .08em .22em; border-radius: .2em;

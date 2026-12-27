@@ -75,7 +75,7 @@ def test_all_caption_effects_match_composited_frames(tmp_path):
         from pathlib import Path
         font = Path(installed)
     words = [Word("Halo", 180, 500), Word("dunia!", 500, 1100)]
-    for effect in ("static", "word-highlight", "word-pop", "word-reveal", "highlight-box", "animotion"):
+    for effect in ("static", "word-highlight", "word-pop", "word-reveal", "highlight-box", "animotion", "single-word-pop"):
         out = tmp_path / f"{effect}.mp4"
         style = CaptionStyle(transcript_id="fixture", effect=effect)
         chosen_font = FONT_DIR / "Fredoka-Bold.ttf" if effect == "animotion" else font
@@ -100,6 +100,27 @@ def test_all_caption_effects_match_composited_frames(tmp_path):
             else:
                 assert actual and max(abs(a - b) for a, b in zip(actual, expected)) <= 4, (
                     effect, frame, actual, expected)
+
+
+def test_single_word_pop_centers_each_timed_word_and_leaves_gaps_blank():
+    style = CaptionStyle(transcript_id="fixture", effect="single-word-pop", y=.5)
+    painter = Painter(
+        [Word("Ini", 100, 450), Word("contohnya", 450, 900), Word("pas.", 1050, 1450)],
+        style, 720, 1280, FONT_DIR / "Fredoka-Bold.ttf",
+    )
+    assert [len(group) for group in painter.groups] == [1, 1, 1]
+    assert [painter.state(ms)[0] for ms in (99, 100, 449, 450, 899, 900, 1049, 1050)] == [-1, 0, 0, 1, 1, -1, -1, 2]
+    assert painter.paint(painter.state(975)).getbbox() is None
+
+    for timestamp in (110, 210, 410, 455, 560, 750, 1150):
+        bounds = painter.paint(painter.state(timestamp)).getbbox()
+        assert bounds is not None
+        left, top, right, bottom = bounds
+        assert abs((left + right) / 2 - 360) <= 2
+        assert abs((top + bottom) / 2 - 640) <= 2
+
+    assert painter.state(210)[2] > painter.state(110)[2]
+    assert painter.state(410)[2] == 0
 
 
 def test_animotion_pop_palette_and_short_pause():
