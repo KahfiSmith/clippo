@@ -605,3 +605,49 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         export_preview.click()
         expect(video).to_have_count(0)
         browser.close()
+
+
+def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, fixture_video, tmp_path):
+    chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome or not (settings.web_root / "200.html").is_file():
+        pytest.skip("Build the web app and install Chrome to run the packaged workflow.")
+
+    job = {"id": "youtube-job", "state": "succeeded", "stage": "ready", "error": None}
+    exported = {"id": "youtube-export", "clip_id": "youtube-clip", "name": "YouTube moment", "revision": 1,
+                "asset_id": "youtube-asset", "subtitles_editable": True, "job": job}
+    cues = [
+        {"start_ms": 200, "end_ms": 600, "words": [{"text": "Hi", "start_ms": 200, "end_ms": 600}]},
+        {"start_ms": 800, "end_ms": 1400, "words": [{"text": "resiko", "start_ms": 800, "end_ms": 1400}]},
+    ]
+    subtitle_route = "**/api/v1/exports/youtube-export/subtitles"
+
+    def subtitles(route):
+        if route.request.method == "GET":
+            route.fulfill(json={"revision": 1, "duration_ms": 4000, "cues": cues, "edits": {}})
+        else:
+            route.fulfill(status=202, json={**exported, "revision": 2})
+
+    with packaged_app(tmp_path, get_port(), with_worker=False) as url, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=chrome)
+        page = browser.new_page()
+        page.route("**/api/v1/exports", lambda route: route.fulfill(json=[exported]))
+        page.route("**/api/v1/exports/youtube-export", lambda route: route.fulfill(json=exported))
+        page.route("**/api/v1/assets/youtube-asset/content", lambda route: route.fulfill(
+            path=fixture_video[0], content_type="video/mp4",
+        ))
+        page.route(subtitle_route, subtitles)
+        page.goto(f"{url}/exports")
+        page.get_by_role("link", name="Edit subtitles").click()
+        expect(page.get_by_role("button", name="Render again")).to_be_disabled()
+        page.get_by_role("button", name=re.compile("resiko")).click()
+        expect(page.get_by_label("Word 1")).to_have_value("resiko")
+        page.get_by_label("Word 1").fill("risiko")
+        expect(page.get_by_role("button", name=re.compile("risiko"))).to_be_visible()
+        with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/subtitles")) as sent:
+            page.get_by_role("button", name="Render again").click()
+        assert sent.value.post_data_json == {
+            "expected_revision": 1,
+            "edits": {"1.0": {"text": "risiko", "start_ms": 800, "end_ms": 1400, "joined": False}},
+        }
+        expect(page.get_by_role("heading", name="Exports", exact=True)).to_be_visible()
+        browser.close()
