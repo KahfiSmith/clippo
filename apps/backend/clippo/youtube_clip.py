@@ -1,5 +1,6 @@
 """Download a permitted YouTube segment with yt-dlp and render it through Clippo."""
 
+import json
 import logging
 import os
 import re
@@ -14,13 +15,14 @@ from tempfile import TemporaryDirectory
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from .captions import CaptionStyle, Painter, Word, atlas, project_words
-from .db import Asset, Export, Job, Source
+from .captions import CaptionStyle, Painter, atlas, project_words
+from .db import Asset, Export, Job, Source, YouTubeClipMedia, new_id
 from .editor_render import render
 from .library_fonts import get_font, library_path
 from .media import MediaError, probe, run_media, validate_output
 from .providers import asr_available, resolve_model
 from .transcripts import parse_transcript
+from .youtube_subtitles import caption_cues, timed_words
 
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 MAX_SEGMENT_MS = 10 * 60 * 1000
@@ -165,6 +167,7 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
 
     stage = settings.media_path("temp", claim.token)
     final = settings.media_path("exports", claim.token)
+    saved_segment = None
     moved = False
     committed = False
 
@@ -182,6 +185,10 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
             if source is None or job is None or not job.config:
                 raise MediaError("The YouTube clip job configuration is missing.")
             config = dict(job.config)
+            cached = db.get(YouTubeClipMedia, item.clip_id) if "subtitle_parent_id" in config else None
+            cached_asset = db.get(Asset, cached.asset_id) if cached is not None else None
+            if "subtitle_parent_id" in config and cached_asset is None:
+                raise MediaError("The saved YouTube segment is missing. Generate the clip again.")
             document = item.document
             resolution = item.resolution
             caption_options = config.get("captions")
@@ -198,9 +205,15 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
         settings.require_space(expected_ms * 2600 + 16 * 1024**2)
 
         with TemporaryDirectory(prefix="yt-clip-", dir=settings.root / "temp") as folder:
-            downloaded = Path(folder) / "segment.mp4"
-            update_lease(engine, claim, stage="downloading", progress_percent=5)
-            download_segment(video_id, start_ms, end_ms, downloaded, heartbeat)
+            if cached_asset is None:
+                downloaded = Path(folder) / "segment.mp4"
+                update_lease(engine, claim, stage="downloading", progress_percent=5)
+                download_segment(video_id, start_ms, end_ms, downloaded, heartbeat)
+            else:
+                downloaded = settings.media_path(cached_asset.kind, cached_asset.id)
+                update_lease(engine, claim, stage="checking_source", progress_percent=15)
+                if not downloaded.is_file() or file_hash(downloaded, heartbeat) != cached_asset.sha256:
+                    raise MediaError("The saved YouTube segment is missing or has changed. Generate the clip again.")
 
             update_lease(engine, claim, stage="probing", progress_percent=20)
             facts = probe(downloaded, heartbeat)
@@ -218,8 +231,9 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
                 font_path = candidate
 
             track = None
+            cues = []
             if caption_options:
-                words: list[Word] = []
+                words = []
                 transcript_id = caption_options.get("transcript_id")
                 style = CaptionStyle(
                     transcript_id=transcript_id or "segment",
@@ -235,7 +249,9 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
                     max_words=caption_options.get("max_words", 5),
                     offset_ms=caption_options.get("offset_ms", 0),
                 )
-                if transcript_id:
+                if cached is not None:
+                    words = timed_words(cached.cues, config["subtitle_edits"])
+                elif transcript_id:
                     with Session(engine) as db:
                         words = project_words(db, style, claim.source_id, start_ms, start_ms + actual_duration_ms)
                 elif facts.has_audio:
@@ -253,13 +269,11 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
                             [sys.executable, "-m", "clippo.asr_engine", str(downloaded), target, str(actual_duration_ms)],
                             heartbeat, max(min_timeout, min(21_600, actual_duration_ms // 1000 * 15)),
                         )
-                        parsed = parse_transcript(raw, "json", actual_duration_ms)
+                        if json.loads(raw) != {"schema_version": 1, "segments": []}:
+                            cues = caption_cues(parse_transcript(raw, "json", actual_duration_ms))
                     except (MediaError, ValueError) as exc:
                         raise MediaError("Local speech recognition failed or found no usable speech.") from exc
-                    for cue in parsed.segments:
-                        for token in cue.words:
-                            if token.start_ms < token.end_ms:
-                                words.append(Word(token.text, token.start_ms, token.end_ms))
+                    words = timed_words(cues, {})
 
                 if words:
                     def track(directory, width, height):
@@ -268,7 +282,9 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
 
             crop_x_expr = None
             tracking_layout = config.get("layout")
-            if tracking_layout in ("auto", "person"):
+            if cached is not None:
+                crop_x_expr = cached.crop_x_expr
+            elif tracking_layout in ("auto", "person"):
                 from .speaker_track import crop_x_expression, track_reframe
 
                 update_lease(engine, claim, stage="tracking", progress_percent=40)
@@ -285,27 +301,41 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
                 track, resolution, report=report, crop_x_expr=crop_x_expr,
             )
 
-        update_lease(engine, claim, stage="verifying")
-        validate_output(stage, heartbeat, facts, actual_duration_ms)
-        output_asset = Asset(id=claim.token, kind="exports", bytes=stage.stat().st_size)
+            update_lease(engine, claim, stage="verifying")
+            validate_output(stage, heartbeat, facts, actual_duration_ms)
+            output_asset = Asset(id=claim.token, kind="exports", bytes=stage.stat().st_size)
+            segment_asset = None
+            if cues:
+                segment_asset = Asset(id=new_id(), kind="segments", bytes=downloaded.stat().st_size,
+                                      sha256=file_hash(downloaded, heartbeat))
 
-        with Session(engine) as db, db.begin():
-            db.execute(text("BEGIN IMMEDIATE"))
-            job = require_lease(db, claim)
-            db.add(output_asset)
-            db.flush()
-            item = db.scalars(select(Export).where(Export.job_id == job.id)).one()
-            item.asset_id = output_asset.id
-            stage.rename(final)
-            moved = True
-            job.state, job.stage = "succeeded", "ready"
-            job.progress_percent = 100
-            job.lease_token = job.lease_until = None
-            export_name = item.name
-        committed = True
+            with Session(engine) as db, db.begin():
+                db.execute(text("BEGIN IMMEDIATE"))
+                job = require_lease(db, claim)
+                db.add(output_asset)
+                if segment_asset is not None:
+                    db.add(segment_asset)
+                db.flush()
+                item = db.scalars(select(Export).where(Export.job_id == job.id)).one()
+                if segment_asset is not None:
+                    path = settings.media_path(segment_asset.kind, segment_asset.id)
+                    downloaded.rename(path)
+                    saved_segment = path
+                    db.add(YouTubeClipMedia(clip_id=item.clip_id, asset_id=segment_asset.id,
+                                            duration_ms=actual_duration_ms, cues=cues, crop_x_expr=crop_x_expr))
+                item.asset_id = output_asset.id
+                stage.rename(final)
+                moved = True
+                job.state, job.stage = "succeeded", "ready"
+                job.progress_percent = 100
+                job.lease_token = job.lease_until = None
+                export_name = item.name
+            committed = True
         from .export_dir import auto_save_export
         auto_save_export(settings.root, final, export_name)
     finally:
         stage.unlink(missing_ok=True)
         if moved and not committed:
             final.unlink(missing_ok=True)
+        if saved_segment is not None and not committed:
+            saved_segment.unlink(missing_ok=True)

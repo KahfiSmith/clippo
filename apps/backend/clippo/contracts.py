@@ -86,6 +86,7 @@ class ExportView(BaseModel):
     name: str
     revision: int
     job: JobView
+    subtitles_editable: bool = False
 
 
 class ProjectView(ProjectSummary):
