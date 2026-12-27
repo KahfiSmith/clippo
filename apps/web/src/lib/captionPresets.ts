@@ -12,3 +12,8 @@ export const animotion = {
   background_opacity: 0,
   max_words: 4
 } satisfies Partial<components['schemas']['CaptionStyle']>;
+
+export const singleWordPop = {
+  effect: 'single-word-pop',
+  y: .5
+} satisfies Partial<components['schemas']['CaptionStyle']>;
