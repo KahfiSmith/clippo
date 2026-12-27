@@ -59,11 +59,11 @@
   let limit = $state(10);
   let searchMode = $state<'heatmap' | 'manual'>('heatmap');
   let captionChoice = $state<string>();
-  let fontId = $state('folder-roboto-bold');
+  let fontId = $state('builtin-nunito-black');
   let color = $state('#FFFFFF');
   let activeColor = $state('#F9DE68');
   let stroke = $state('#101116');
-  let strokeWidth = $state<number>();
+  let strokeWidth = $state<number | undefined>(5);
   let size = $state(56);
   let captionEffect = $state<Effect>('static');
   let singleWordIndex = $state(0);
