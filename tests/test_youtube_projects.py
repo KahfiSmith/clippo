@@ -325,7 +325,9 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_role("button", name="Add moment").click()
 
         page.get_by_text("Title & subtitles", exact=True).click()
-        page.get_by_label("Subtitle", exact=True).select_option("auto")
+        expect(page.get_by_label("Subtitle", exact=True)).to_have_value("auto")
+        expect(page.get_by_label("Model (Whisper)")).to_have_value("medium")
+        expect(page.get_by_label("Font Subtitle")).to_have_value("folder-roboto-bold")
         page.get_by_label("Model (Whisper)").select_option("tiny")
         page.get_by_text("Subtitle styling", exact=True).click()
         page.get_by_label("Caption style").select_option("single-word-pop")
@@ -553,6 +555,12 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         expect(page.get_by_label("Crop", exact=True)).to_have_value("right")
         expect(page.get_by_label("Tracking mode")).to_have_value("person")
         follow.click()
+        subtitle = page.get_by_label("Subtitle", exact=True)
+        if fixture_video[1] and asr_available():
+            expect(subtitle).to_have_value("auto")
+            subtitle.select_option("off")
+        else:
+            expect(subtitle).to_have_value("off")
         page.get_by_label("Stroke width (px)").fill("4")
         page.get_by_label("Stroke color").fill("#302040")
         page.get_by_role("button", name="Generate clips").click()

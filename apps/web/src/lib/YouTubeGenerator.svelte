@@ -22,7 +22,7 @@
   const singleWordSample = ['Ini', 'baru', 'mulai.'];
   const titleTop: Record<Position, number> = { top: 8, center: 44.5, bottom: 81 };
   type Draft = {
-    moments: ReviewMoment[]; video?: Heatmap['video']; picked: string[]; seconds: number; layout: Layout; captionMode: string;
+    moments: ReviewMoment[]; video?: Heatmap['video']; picked: string[]; seconds: number; layout: Layout; captionMode?: string;
     fontId: string; color: string; size: number; effect?: Effect; pending?: { payload: string; id: string };
     title?: Title; subtitlePosition?: Position; subtitleOpacity?: number;
     aspect?: Aspect; padding?: number; limit?: number; stroke?: string; strokeWidth?: number;
@@ -58,8 +58,8 @@
   let padding = $state(0);
   let limit = $state(10);
   let searchMode = $state<'heatmap' | 'manual'>('heatmap');
-  let captionMode = $state('off');
-  let fontId = $state('');
+  let captionChoice = $state<string>();
+  let fontId = $state('folder-roboto-bold');
   let color = $state('#FFFFFF');
   let activeColor = $state('#F9DE68');
   let stroke = $state('#101116');
@@ -77,7 +77,7 @@
   let fonts = $state<Schema['LibraryView'][]>([]);
   let asrAvailable = $state(false);
   let asrModels = $state<string[]>(['tiny', 'base', 'small', 'medium', 'large-v3']);
-  let whisperModel = $state('small');
+  let whisperModel = $state('medium');
   let localAsrModel = $state<string | null>(null);
   let busy = $state('');
   let error = $state('');
@@ -92,6 +92,7 @@
   const key = (item: Range) => `${item.start_ms}-${item.end_ms}`;
   const hasLocalMediaLayout = $derived(mediaReady || localMode);
   const youtubeClipMode = $derived(!hasLocalMediaLayout);
+  const captionMode = $derived(captionChoice ?? (asrAvailable && (youtubeClipMode || hasAudio) ? 'auto' : 'off'));
   const scanFormId = $derived(!localMode && searchMode === 'heatmap' ? 'clipper-scan' : undefined);
   const thumbnail = $derived(watchUrl ? `https://i.ytimg.com/vi/${encodeURIComponent(new URL(watchUrl).searchParams.get('v') ?? '')}/mqdefault.jpg` : undefined);
   const selected = $derived(moments.filter((item) => picked.includes(key(item))));
@@ -117,7 +118,7 @@
       const saved = sourceId && sessionStorage.getItem(`clippo-generator-${sourceId}`);
       if (saved) {
         const draft = JSON.parse(saved) as Draft;
-        ({ moments, picked, seconds, captionMode, fontId, color, size, pending } = draft);
+        ({ moments, picked, seconds, captionMode: captionChoice, fontId, color, size, pending } = draft);
         layout = draft.layout === 'auto' || draft.layout === 'person' ? 'center' : draft.layout;
         autoFraming = draft.followSpeaker ?? draft.layout === 'auto';
         trackingMode = draft.trackingMode ?? 'auto';
@@ -171,7 +172,7 @@
   $effect(() => {
     if (!restored || !sourceId) return;
     const draft: Draft = {
-      moments, video, picked, seconds, layout, captionMode, fontId, color, size, effect: captionEffect, pending,
+      moments, video, picked, seconds, layout, captionMode: captionChoice, fontId, color, size, effect: captionEffect, pending,
       title, subtitlePosition, subtitleOpacity, aspect, padding, limit, stroke, strokeWidth, whisperModel,
       followSpeaker: autoFraming, trackingMode, activeColor
     };
@@ -653,7 +654,8 @@
         <div class="form-row row-3">
           <div class="field">
             <label for="generator-subtitle">Subtitle</label>
-            <select id="generator-subtitle" name="subtitle" bind:value={captionMode} disabled={!!busy} aria-describedby="generator-subtitle-help">
+            <select id="generator-subtitle" name="subtitle" bind:value={() => captionMode, (value) => { captionChoice = value; }}
+              disabled={!!busy} aria-describedby="generator-subtitle-help">
               <option value="off">Off</option>
               <option value="auto" disabled={!asrAvailable}>Automatic · local Whisper</option>
               {#each versions as version (version.id)}<option value={version.id}>{version.name}</option>{/each}
