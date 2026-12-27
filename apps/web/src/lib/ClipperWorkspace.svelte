@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { api, errorMessage, request, send, type ProjectDetail } from './api/client';
   import { jobLabel, timecode } from './format';
+  import EditSubtitlesLink from './EditSubtitlesLink.svelte';
   import ExportPreview from './ExportPreview.svelte';
   import JobProgress from './JobProgress.svelte';
   import YouTubeGenerator from './YouTubeGenerator.svelte';
@@ -200,6 +201,7 @@
           </div>
           {#if item.asset_id}
             <div class="actions">
+              <EditSubtitlesLink {item} />
               {#if exportDir}
                 <button type="button" class="button compact" onclick={() => saveToFolder(item.id)}>Save to folder</button>
               {/if}
