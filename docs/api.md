@@ -21,6 +21,8 @@ Clippo serves the local API under `/api/v1`. The packaged app uses the API's ori
 
 Import and export return `202` after committing their queue transaction. Repeating an export for a nonfailed job with the same clip revision returns its existing receipt. Stale clip writes or exports return `409`. Invalid input returns `422`, oversized uploads return `413`, and storage failures return `507`. Error fields are `code`, `message`, `details`, `retryable`, and `request_id`.
 
+Request validation errors with code `invalid_input` include up to 10 issues in `details.fields`. Each issue has a `location` array and a `message`. The location starts with `body`, `query`, or `path` and includes any nested field names and zero-based array indices. The response omits rejected values.
+
 The UI polls active work once per second and shows reported stages. Video seek and download use Starlette's file responses. [Starlette response documentation](https://starlette.dev/responses/)
 
 ## YouTube Projects
