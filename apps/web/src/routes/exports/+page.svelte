@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ExportPreview from '#lib/ExportPreview.svelte';
   import JobProgress from '#lib/JobProgress.svelte';
   import { onMount } from 'svelte';
   import { api, errorMessage, request, send, type Job } from '#lib/api/client.ts';
@@ -37,19 +38,22 @@
 {#if exports.length}
   <section class="panel stack">
     {#each exports as item (item.id)}
-      <div class="section-header">
-        <div><strong>{item.name}</strong><small>Revision {item.revision} · {jobLabel(item.job)}</small>
-          {#if item.job.error}<small class="export-error">{item.job.error}</small>{/if}
-          <JobProgress job={item.job} label={`Export progress for ${item.name}`} />
+      <div class="export-item">
+        <div class="section-header">
+          <div><strong>{item.name}</strong><small>Revision {item.revision} · {jobLabel(item.job)}</small>
+            {#if item.job.error}<small class="export-error">{item.job.error}</small>{/if}
+            <JobProgress job={item.job} label={`Export progress for ${item.name}`} />
+          </div>
+          <div class="actions">
+            {#if item.asset_id}<a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>{/if}
+            {#if ['queued','running'].includes(item.job.state)}
+              <button class="button compact" disabled={!!busy} onclick={() => act(item.job.id, 'cancel')}>Cancel</button>
+            {:else if ['failed','cancelled'].includes(item.job.state)}
+              <button class="button compact" disabled={!!busy} onclick={() => act(item.job.id, 'retry')}>Retry</button>
+            {/if}
+          </div>
         </div>
-        <div class="actions">
-          {#if item.asset_id}<a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>{/if}
-          {#if ['queued','running'].includes(item.job.state)}
-            <button class="button compact" disabled={!!busy} onclick={() => act(item.job.id, 'cancel')}>Cancel</button>
-          {:else if ['failed','cancelled'].includes(item.job.state)}
-            <button class="button compact" disabled={!!busy} onclick={() => act(item.job.id, 'retry')}>Retry</button>
-          {/if}
-        </div>
+        {#if item.asset_id}<ExportPreview assetId={item.asset_id} name={item.name} />{/if}
       </div>
     {/each}
   </section>
@@ -69,4 +73,7 @@
     {/each}
   </section>
 {/if}
-<style>.other { margin-top: .9rem; }</style>
+<style>
+  .export-item { display: grid; gap: .5rem; }
+  .other { margin-top: .9rem; }
+</style>
