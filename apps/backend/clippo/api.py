@@ -48,9 +48,9 @@ class ApiError(Exception):
         self.message = message
 
 
-def error_response(exc: ApiError) -> JSONResponse:
+def error_response(exc: ApiError, *, details: dict | None = None) -> JSONResponse:
     return JSONResponse(
-        {"code": exc.code, "message": exc.message, "details": {},
+        {"code": exc.code, "message": exc.message, "details": details or {},
          "retryable": exc.status in (503, 507), "request_id": new_id()},
         status_code=exc.status,
     )
@@ -225,8 +225,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return error_response(exc)
 
     @app.exception_handler(RequestValidationError)
-    async def handle_validation(_request, _exc):
-        return error_response(ApiError(422, "invalid_input", "Check the submitted fields and try again."))
+    async def handle_validation(_request, exc):
+        fields = []
+        for issue in exc.errors()[:10]:
+            # Validator exception text may contain submitted values. Use only built-in messages.
+            kind = issue["type"]
+            message = issue["msg"] if kind in {
+                "missing", "literal_error", "too_short", "too_long", "less_than", "less_than_equal",
+                "greater_than", "greater_than_equal", "string_too_short", "string_too_long",
+                "int_type", "int_parsing", "int_from_float", "float_type", "float_parsing", "uuid_parsing",
+            } else "Enter a valid value."
+            if kind == "json_invalid":
+                fields.append({"location": ["body"], "message": "The request contains invalid JSON."})
+            else:
+                fields.append({"location": issue["loc"], "message": message})
+        return error_response(
+            ApiError(422, "invalid_input", "Check the submitted fields and try again."),
+            details={"fields": fields},
+        )
 
     @app.exception_handler(StorageError)
     async def handle_storage_error(_request, exc):

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import type { components } from './api/schema';
-  import { api, errorMessage, request, send, type Job, type Transcript } from './api/client';
+  import { api, ApiError, errorMessage, request, send, type Job, type Transcript } from './api/client';
   import { formatTimestampInput, parseTimestamp, timecode, youtubeTimestamp } from './format';
   import { animotion, singleWordPop } from './captionPresets';
   import SegmentPreview from './SegmentPreview.svelte';
@@ -21,6 +21,19 @@
   const subtitleY: Record<Position, number> = { top: .16, center: singleWordPop.y, bottom: .78 };
   const singleWordSample = ['Ini', 'baru', 'mulai.'];
   const titleTop: Record<Position, number> = { top: 8, center: 44.5, bottom: 81 };
+  const fieldLabels: Record<string, string> = {
+    clips: 'Selected moments', start_ms: 'Start time', end_ms: 'End time', name: 'Clip name',
+    layout: 'Crop', speaker_fallback: 'Fallback crop', aspect: 'Ratio', seconds: 'Clip length',
+    padding: 'Padding', limit: 'Max clips', captions: 'Subtitles',
+    'captions.effect': 'Caption style', 'captions.font_id': 'Font Subtitle',
+    'captions.whisper_model': 'Model (Whisper)', 'captions.transcript_id': 'Subtitle',
+    'captions.size': 'Subtitle font size', 'captions.stroke_width': 'Stroke width',
+    'captions.fill': 'Text color', 'captions.active': 'Active word color', 'captions.stroke': 'Stroke color',
+    'captions.y': 'Subtitle Location', 'captions.background_opacity': 'Subtitle background opacity',
+    title_overlay: 'Title overlay', 'title_overlay.text': 'Title text', 'title_overlay.size': 'Title font size',
+    'title_overlay.position': 'Title position', 'title_overlay.background_style': 'Title background',
+    'title_overlay.background_opacity': 'Title background opacity', request_id: 'Request ID'
+  };
   type Draft = {
     moments: ReviewMoment[]; video?: Heatmap['video']; picked: string[]; seconds: number; layout: Layout; captionMode?: string;
     fontId: string; color: string; size: number; effect?: Effect; pending?: { payload: string; id: string };
@@ -220,7 +233,22 @@
     busy = action;
     error = message = '';
     try { await work(); }
-    catch (cause) { if (active) error = errorMessage(cause); }
+    catch (cause) {
+      if (!active) return;
+      error = cause instanceof ApiError && cause.fields.length
+        ? cause.fields.map(({ location, message }) => {
+            const [, ...path] = location;
+            const [field, index, trimField] = path;
+            if (field === 'clips' && typeof index === 'number') {
+              const label = typeof trimField === 'string' ? fieldLabels[trimField] : undefined;
+              return `Moment ${index + 1}${label ? ` · ${label}` : ''} — ${message}`;
+            }
+            const name = path.join('.');
+            const label = fieldLabels[name] ?? (name ? name.replaceAll('_', ' ') : 'Request');
+            return `${label} — ${message}`;
+          }).join('\n')
+        : errorMessage(cause);
+    }
     finally { if (active) busy = ''; }
   }
 
@@ -961,6 +989,7 @@
   .subtitle-fields > .actions { justify-content: start; }
   .feedback { margin: 0; }
   .action-bar { display: flex; flex-direction: column; gap: .5rem; padding-block-start: .75rem; border-block-start: 1px solid var(--border); }
+  .feedback.error { white-space: pre-line; }
   .action-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
   .ratio-guide { display: flex; align-items: center; gap: .45rem; color: var(--muted); }
   .ratio-guide span { block-size: 1.5rem; border: 1px solid var(--accent); border-radius: .2rem; }

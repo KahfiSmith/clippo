@@ -348,6 +348,21 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         expect(page.get_by_role("button", name="YouTube link")).to_have_attribute("aria-pressed", "true")
         expect(page.get_by_label("Video file")).to_have_count(0)
 
+        def submit_invalid_stroke(route):
+            payload = route.request.post_data_json
+            payload["captions"]["stroke_width"] = 20
+            response = route.fetch(post_data=payload)
+            assert response.status == 422
+            assert response.json()["details"]["fields"] == [{
+                "location": ["body", "captions", "stroke_width"],
+                "message": "Input should be less than or equal to 12",
+            }]
+            route.fulfill(response=response)
+
+        page.route("**/youtube/clips", submit_invalid_stroke, times=1)
+        page.get_by_role("button", name="Generate clips").click()
+        expect(page.get_by_role("alert")).to_contain_text("Stroke width — Input should be less than or equal to 12")
+
         with page.expect_response(lambda response: response.url.endswith("/youtube/clips")
                                   and response.request.method == "POST") as queued:
             page.get_by_role("button", name="Generate clips").click()
