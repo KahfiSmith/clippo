@@ -630,14 +630,30 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
     with packaged_app(tmp_path, get_port(), with_worker=False) as url, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=chrome)
         page = browser.new_page()
+        project_id = str(uuid4())
+        project = {"id": project_id, "name": "YouTube moment", "created_at": "2026-12-27"}
+        source = {"id": "youtube-source", "name": "YouTube", "metadata": None, "proxy_id": None, "job": None,
+                  "youtube": {"watch_url": "https://www.youtube.com/watch?v=abcdefghijk"}}
+        old_export = {**exported, "id": "old-export", "name": "Older clip", "subtitles_editable": False}
+        page.route("**/api/v1/projects/youtube", lambda route: route.fulfill(status=201, json=project))
+        page.route(f"**/api/v1/projects/{project_id}", lambda route: route.fulfill(
+            json={**project, "source": source, "clips": [], "exports": [exported, old_export]},
+        ))
+        page.route("**/api/v1/sources/youtube-source/youtube/moments?*", lambda route: route.fulfill(
+            json={"status": "no_markers", "moments": []},
+        ))
         page.route("**/api/v1/exports", lambda route: route.fulfill(json=[exported]))
         page.route("**/api/v1/exports/youtube-export", lambda route: route.fulfill(json=exported))
         page.route("**/api/v1/assets/youtube-asset/content", lambda route: route.fulfill(
             path=fixture_video[0], content_type="video/mp4",
         ))
         page.route(subtitle_route, subtitles)
-        page.goto(f"{url}/exports")
-        page.get_by_role("link", name="Edit subtitles").click()
+        page.goto(url)
+        page.get_by_label("YouTube URL").fill("https://youtu.be/abcdefghijk")
+        page.get_by_role("button", name="Scan heatmap").click()
+        edit_link = page.get_by_role("region", name="Exports").get_by_role("link", name="Edit subtitles")
+        expect(edit_link).to_have_count(1)
+        edit_link.click()
         expect(page.get_by_role("button", name="Render again")).to_be_disabled()
         page.get_by_role("button", name=re.compile("resiko")).click()
         expect(page.get_by_label("Word 1")).to_have_value("resiko")
@@ -650,4 +666,7 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
             "edits": {"1.0": {"text": "risiko", "start_ms": 800, "end_ms": 1400, "joined": False}},
         }
         expect(page.get_by_role("heading", name="Exports", exact=True)).to_be_visible()
+        expect(page.get_by_role("link", name="Edit subtitles")).to_be_visible()
+        page.goto(f"{url}/projects/{project_id}")
+        expect(page.get_by_role("link", name="Edit subtitles")).to_have_attribute("href", "/exports/youtube-export/subtitles")
         browser.close()

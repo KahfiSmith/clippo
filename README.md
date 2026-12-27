@@ -24,7 +24,7 @@ Both commands run directly on your machine and start the API on port 8765 and th
 
 The layout and style previews show how the selected settings will look. The segment player previews the source timing. Automatic captions for a YouTube link transcribe the audio of each downloaded segment.
 
-When a rendered YouTube clip has automatic subtitles, use **Exports → Edit subtitles** to correct them. Select a line to jump to its timestamp, edit the words, and choose **Render again**. Text changes keep the original timing. Use **Edit word timing** for changes to individual start and end times. Clippo renders a new MP4 from the saved segment and transcription. The previous MP4 remains in Exports. If the subtitles are already correct, download the original export directly.
+When a rendered YouTube clip has automatic subtitles, choose **Edit subtitles** beside **Download MP4** in the Clipper, project details, or Exports. Select a line to jump to its timestamp, edit the words, and choose **Render again**. Text changes keep the original timing. Use **Edit word timing** for changes to individual start and end times. Clippo renders a new MP4 from the saved segment and transcription. The previous MP4 remains in Exports. If the subtitles are already correct, download the original export directly.
 
 YouTube exports made before subtitle editing was introduced need to be generated again once with automatic subtitles. Projects retain the downloaded segments used for subtitle editing until permanently deleted.
 

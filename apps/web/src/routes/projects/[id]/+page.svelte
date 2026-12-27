@@ -6,6 +6,7 @@
   import JobProgress from '#lib/JobProgress.svelte';
   import BatchPanel from '#lib/BatchPanel.svelte';
   import CandidatePanel from '#lib/CandidatePanel.svelte';
+  import EditSubtitlesLink from '#lib/EditSubtitlesLink.svelte';
   import TranscriptPanel from '#lib/TranscriptPanel.svelte';
   import YouTubeGenerator from '#lib/YouTubeGenerator.svelte';
 
@@ -323,7 +324,12 @@
             <li>
               <div><strong>{item.name}</strong><small class="muted">Revision {item.revision}</small>{#if item.job.error}<small class="export-error">{item.job.error}</small>{/if}</div>
               <div class="job-state" aria-live="polite">{jobLabel(item.job)}<JobProgress job={item.job} label={`Export progress for ${item.name}`} /></div>
-              {#if item.asset_id}<a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>{/if}
+              {#if item.asset_id}
+                <div class="actions">
+                  <EditSubtitlesLink {item} />
+                  <a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>
+                </div>
+              {/if}
             </li>
           {/each}
         </ul>
