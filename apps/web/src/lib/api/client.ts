@@ -14,8 +14,12 @@ export type TranscriptWord = Schema['TranscriptWordView'];
 const prefix = '/api/v1';
 let nonce: string | undefined;
 
-class ApiError extends Error {
-  constructor(message: string, readonly code?: string) {
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+    readonly fields: { location: (string | number)[]; message: string }[] = []
+  ) {
     super(message);
   }
 }
@@ -38,7 +42,7 @@ export async function requestRaw(path: string, init: RequestInit = {}): Promise<
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     if (mutation && error?.code === 'invalid_session') nonce = undefined;
-    throw new ApiError(error?.message ?? 'The request could not be completed.', error?.code);
+    throw new ApiError(error?.message ?? 'The request could not be completed.', error?.code, error?.details?.fields);
   }
   return response;
 }
