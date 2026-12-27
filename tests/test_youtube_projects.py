@@ -592,4 +592,16 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         assert document["aspect"] == "1:1"
         assert document["layers"][0]["anchor_x"] == 1
         assert document["captions"] is None
+
+        page.get_by_role("link", name="Exports", exact=True).click()
+        export_preview = page.get_by_text("Preview clip", exact=True)
+        expect(export_preview).to_be_visible()
+        video = page.locator("video")
+        expect(video).to_have_count(0)
+        export_preview.click()
+        asset_id = exported["exports"][0]["asset_id"]
+        expect(video).to_have_attribute("src", f"/api/v1/assets/{asset_id}/content")
+        page.wait_for_function("Math.abs(document.querySelector('video').duration - 2.4) < .05")
+        export_preview.click()
+        expect(video).to_have_count(0)
         browser.close()

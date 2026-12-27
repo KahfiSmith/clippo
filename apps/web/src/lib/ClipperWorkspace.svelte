@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { api, errorMessage, request, send, type ProjectDetail } from './api/client';
   import { jobLabel, timecode } from './format';
+  import ExportPreview from './ExportPreview.svelte';
   import JobProgress from './JobProgress.svelte';
   import YouTubeGenerator from './YouTubeGenerator.svelte';
 
@@ -207,11 +208,7 @@
           {/if}
         </div>
         {#if item.asset_id}
-          <details><summary>Preview clip</summary>
-            <!-- The local render can include captions burned into the picture. -->
-            <!-- svelte-ignore a11y_media_has_caption -->
-            <video controls preload="none" src={api.asset(item.asset_id)}></video>
-          </details>
+          <ExportPreview assetId={item.asset_id} name={item.name} />
         {/if}
       {/each}
     </section>
@@ -230,7 +227,7 @@
   .file-form { justify-content: start; align-items: end; }
   .file-form .field { flex: 1 1 13rem; }
   .source-preview { margin-bottom: .8rem; }
-  .source-preview video, .outputs video { max-width: 100%; max-height: 65vh; }
+  .source-preview video { max-width: 100%; max-height: 65vh; }
   summary { cursor: pointer; padding-block: .4rem; }
   .output { padding-top: .45rem; border-top: 1px solid var(--border); }
 </style>
