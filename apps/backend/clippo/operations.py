@@ -53,7 +53,7 @@ def cleanup_items(db, settings):
         registered = set(db.scalars(select(Asset.id)))
         source_ids = set(db.scalars(select(Source.id)))
         cutoff = time.time() - CLEANUP_AGE
-        directories = {"temp": ".mp4", "proxies": ".mp4", "exports": ".mp4",
+        directories = {"temp": ".mp4", "proxies": ".mp4", "exports": ".mp4", "segments": ".mp4",
                        "sources": ".upload", "thumbnails": ".jpg"}
         for directory, suffix in directories.items():
             folder = settings.root / directory

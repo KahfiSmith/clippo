@@ -84,6 +84,16 @@ class Clip(Base):
     created_at: Mapped[str] = mapped_column(default=timestamp)
 
 
+class YouTubeClipMedia(Base):
+    __tablename__ = "youtube_clip_media"
+
+    clip_id: Mapped[str] = mapped_column(ForeignKey("clips.id"), primary_key=True)
+    asset_id: Mapped[str] = mapped_column(ForeignKey("assets.id"), unique=True)
+    duration_ms: Mapped[int]
+    cues: Mapped[list[dict]] = mapped_column(JSON)
+    crop_x_expr: Mapped[str | None]
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (Index("jobs_state_created", "state", "created_at"),)

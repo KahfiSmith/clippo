@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .contracts import ProjectInput, ProjectSummary
 from .db import (
     Analysis, Asset, Candidate, Clip, ClipGeneration, EditorRevision, Export, Job, Project, Source,
-    Transcript, TranscriptSegment, TranscriptWord, YouTubeSource, timestamp,
+    Transcript, TranscriptSegment, TranscriptWord, YouTubeClipMedia, YouTubeSource, timestamp,
 )
 from .storage import StorageError
 
@@ -50,8 +50,9 @@ def remove_rows(db, sources):
     segments = select(TranscriptSegment.id).where(TranscriptSegment.transcript_id.in_(transcripts))
     output_ids = db.scalars(select(Export.asset_id).where(
         Export.clip_id.in_(clips), Export.asset_id.is_not(None))).all()
+    segment_ids = db.scalars(select(YouTubeClipMedia.asset_id).where(YouTubeClipMedia.clip_id.in_(clips))).all()
     files = {("sources", source.id, ".upload") for source in sources}
-    asset_ids = set(output_ids)
+    asset_ids = set(output_ids) | set(segment_ids)
     for source in sources:
         if source.original_id:
             asset_ids.add(source.original_id)
@@ -60,11 +61,13 @@ def remove_rows(db, sources):
             files.add(("proxies", source.proxy_id, ".mp4"))
             files.add(("thumbnails", source.proxy_id, ".jpg"))
     files.update(("exports", id, ".mp4") for id in output_ids)
+    files.update(("segments", id, ".mp4") for id in segment_ids)
     for statement in (
         delete(Candidate).where(Candidate.analysis_id.in_(runs)),
         delete(Analysis).where(Analysis.source_id.in_(source_ids)),
         delete(Export).where(Export.clip_id.in_(clips)),
         delete(EditorRevision).where(EditorRevision.clip_id.in_(clips)),
+        delete(YouTubeClipMedia).where(YouTubeClipMedia.clip_id.in_(clips)),
         delete(Clip).where(Clip.source_id.in_(source_ids)),
         delete(TranscriptWord).where(TranscriptWord.segment_id.in_(segments)),
         delete(TranscriptSegment).where(TranscriptSegment.transcript_id.in_(transcripts)),
