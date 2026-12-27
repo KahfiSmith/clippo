@@ -124,6 +124,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exports/{export_id}/subtitles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Subtitles */
+        get: operations["read_subtitles_api_v1_exports__export_id__subtitles_get"];
+        put?: never;
+        /** Render Subtitle Correction */
+        post: operations["render_subtitle_correction_api_v1_exports__export_id__subtitles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -1242,6 +1260,11 @@ export interface components {
             /** Revision */
             revision: number;
             job: components["schemas"]["JobView"];
+            /**
+             * Subtitles Editable
+             * @default false
+             */
+            subtitles_editable: boolean;
         };
         /** GenerateInput */
         GenerateInput: {
@@ -1307,6 +1330,26 @@ export interface components {
             error: string | null;
             /** Progress Percent */
             progress_percent?: number | null;
+        };
+        /** JsonSegment */
+        JsonSegment: {
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
+            /** Text */
+            text?: string | null;
+            /** Words */
+            words: components["schemas"]["JsonWord"][];
+        };
+        /** JsonWord */
+        JsonWord: {
+            /** Text */
+            text: string;
+            /** Start Ms */
+            start_ms: number;
+            /** End Ms */
+            end_ms: number;
         };
         /** Layer */
         Layer: {
@@ -1599,6 +1642,15 @@ export interface components {
             job: components["schemas"]["JobView"] | null;
             youtube: components["schemas"]["YouTubeSourceView"] | null;
         };
+        /** SubtitleCorrection */
+        SubtitleCorrection: {
+            /** Expected Revision */
+            expected_revision: number;
+            /** Edits */
+            edits: {
+                [key: string]: components["schemas"]["WordEdit"];
+            };
+        };
         /** TemplateInput */
         TemplateInput: {
             /** Name */
@@ -1888,6 +1940,19 @@ export interface components {
             /** Watch Url */
             watch_url: string;
         };
+        /** YouTubeSubtitles */
+        YouTubeSubtitles: {
+            /** Revision */
+            revision: number;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Cues */
+            cues: components["schemas"]["JsonSegment"][];
+            /** Edits */
+            edits: {
+                [key: string]: components["schemas"]["WordEdit"];
+            };
+        };
     };
     responses: never;
     parameters: never;
@@ -2141,6 +2206,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_subtitles_api_v1_exports__export_id__subtitles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YouTubeSubtitles"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    render_subtitle_correction_api_v1_exports__export_id__subtitles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubtitleCorrection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportView"];
                 };
             };
             /** @description Validation Error */

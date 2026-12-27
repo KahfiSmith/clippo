@@ -25,7 +25,7 @@ from starlette.requests import ClientDisconnect
 from . import contracts as c
 from .db import (
     Asset, Clip, Export, Job, Project, Source, Transcript, TranscriptSegment,
-    TranscriptWord, YouTubeSource, new_id, open_engine,
+    TranscriptWord, YouTubeClipMedia, YouTubeSource, new_id, open_engine,
 )
 from .editor import snapshot
 from .project_admin import live_project
@@ -135,9 +135,11 @@ def source_view(db: Session, source: Source) -> c.SourceView:
 
 
 def export_view(db: Session, item: Export) -> c.ExportView:
+    job = required(db, Job, item.job_id)
     return c.ExportView(
         id=item.id, clip_id=item.clip_id, asset_id=item.asset_id, name=item.name,
-        revision=item.revision, job=c.JobView.model_validate(db.get(Job, item.job_id)),
+        revision=item.revision, job=c.JobView.model_validate(job),
+        subtitles_editable=bool(item.asset_id and job.kind == "youtube_clip" and db.get(YouTubeClipMedia, item.clip_id)),
     )
 
 
@@ -272,6 +274,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     youtube_projects.register(api, engine)
     from . import youtube_generator
     youtube_generator.register(api, engine)
+    from . import youtube_subtitles
+    youtube_subtitles.register(api, engine, settings)
 
     @api.get("/projects/{project_id}", response_model=c.ProjectView)
     def project_detail(project_id: str):

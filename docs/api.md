@@ -23,6 +23,8 @@ Import and export return `202` after committing their queue transaction. Repeati
 
 Request validation errors with code `invalid_input` include up to 10 issues in `details.fields`. Each issue has a `location` array and a `message`. The location starts with `body`, `query`, or `path` and includes any nested field names and zero-based array indices. The response omits rejected values.
 
+For completed direct YouTube exports, `subtitles_editable` indicates that Clippo retained automatic subtitles and the clean segment. `GET /exports/{id}/subtitles` returns clip-relative cues, the selected export's edits, and the current clip revision. `POST /exports/{id}/subtitles` accepts `expected_revision` and the full `edits` map keyed by zero-based `cue.word` ordinals. Each edit contains the replacement text and its start and end in milliseconds. A changed request queues a new export (`202`) while preserving earlier renditions. A stale revision returns `409`.
+
 The UI polls active work once per second and shows reported stages. Video seek and download use Starlette's file responses. [Starlette response documentation](https://starlette.dev/responses/)
 
 ## YouTube Projects

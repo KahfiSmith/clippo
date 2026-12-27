@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from clippo import providers, youtube_clip, youtube_generator
 from clippo.api import create_app
-from clippo.db import Export, Job, open_engine
+from clippo.db import Export, Job, YouTubeClipMedia, open_engine
 from clippo.media import MediaError
 from clippo.storage import Settings
 from clippo.worker import claim_job, require_lease, update_lease
@@ -208,9 +208,57 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
     export = project["exports"][0]
     assert export["job"]["state"] == "succeeded"
     assert export["asset_id"] is not None
+    assert export["subtitles_editable"]
     with Session(engine) as db:
         layer = db.query(Export).one().document["layers"][-1]
         assert layer["background_style"] == "compact" and layer["size"] == 32
+        media = db.get(YouTubeClipMedia, export["clip_id"])
+        segment = settings.media_path("segments", media.asset_id)
+        assert segment.is_file()
     downloaded = client.get(f"/api/v1/assets/{export['asset_id']}/content?download=true")
     assert downloaded.status_code == 200
     assert len(downloaded.content) > 1000
+
+    route = f"/api/v1/exports/{export['id']}/subtitles"
+    subtitles = client.get(route).json()
+    assert subtitles["revision"] == 1 and subtitles["edits"] == {}
+    assert subtitles["cues"][0]["words"] == [{"text": "hello", "start_ms": 200, "end_ms": 1400}]
+    edit = {"text": "corrected", "start_ms": 200, "end_ms": 1400}
+    payload = {"expected_revision": 1, "edits": {"0.0": edit}}
+    bad = client.post(route, headers=auth, json={**payload, "edits": {"0.1": edit}})
+    assert bad.status_code == 422
+    correction = client.post(route, headers=auth, json=payload)
+    assert correction.status_code == 202, correction.text
+    revised = correction.json()
+    assert revised["revision"] == 2 and revised["id"] != export["id"]
+    replay = client.post(route, headers=auth, json=payload)
+    assert replay.json()["id"] == revised["id"]
+    stale = client.post(route, headers=auth, json={**payload, "edits": {"0.0": {**edit, "text": "stale"}}})
+    assert stale.status_code == 409
+
+    def unexpected(*args):
+        pytest.fail("A subtitle correction must not download or transcribe again.")
+
+    painted = []
+    painter = youtube_clip.Painter
+
+    def record_words(words, *args):
+        painted.extend((word.text, word.start, word.end) for word in words)
+        return painter(words, *args)
+
+    monkeypatch.setattr(youtube_clip, "download_segment", unexpected)
+    monkeypatch.setattr(youtube_clip, "run_media", unexpected)
+    monkeypatch.setattr(youtube_clip, "Painter", record_words)
+    youtube_clip.process_youtube_clip(engine, settings, claim_job(engine), update_lease, require_lease)
+    assert painted == [("corrected", 200, 1400)]
+    output = client.get(f"/api/v1/exports/{revised['id']}").json()
+    assert output["job"]["state"] == "succeeded" and output["asset_id"] != export["asset_id"]
+    assert client.get(f"/api/v1/exports/{revised['id']}/subtitles").json()["edits"]["0.0"]["text"] == "corrected"
+    assert client.get(route).json()["edits"] == {}
+    assert list((settings.root / "segments").iterdir()) == [segment]
+
+    project_route = f"/api/v1/projects/{project_id}"
+    assert client.post(f"{project_route}/trash", headers=auth).status_code == 200
+    result = client.request("DELETE", project_route, headers=auth, json={"confirm_name": project["name"]})
+    assert result.status_code == 200, result.text
+    assert not segment.exists()

@@ -45,6 +45,9 @@
             <JobProgress job={item.job} label={`Export progress for ${item.name}`} />
           </div>
           <div class="actions">
+            {#if item.subtitles_editable}
+              <a class="button compact" href="/exports/{item.id}/subtitles">Edit subtitles</a>
+            {/if}
             {#if item.asset_id}<a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>{/if}
             {#if ['queued','running'].includes(item.job.state)}
               <button class="button compact" disabled={!!busy} onclick={() => act(item.job.id, 'cancel')}>Cancel</button>
