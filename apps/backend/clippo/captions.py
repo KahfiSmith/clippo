@@ -18,7 +18,12 @@ from .library_fonts import BUILTIN_FONTS, get_font, library_path, local_fonts
 
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 WordKey = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,5}\.[0-9]{1,5}$")]
-Effect = Literal["static", "word-highlight", "word-pop", "word-reveal", "highlight-box", "animotion", "typewriter"]
+Effect = Literal[
+    "static", "word-highlight", "word-pop", "word-reveal", "highlight-box", "animotion", "typewriter",
+    "single-word-pop",
+]
+SINGLE_WORD_POP_SCALE = 22
+SINGLE_WORD_POP_MS = 220
 
 
 class WordEdit(BaseModel):
@@ -98,7 +103,8 @@ class Painter:
         group = []
         for word in words:
             if group and (
-                len(group) >= style.max_words or word.start - group[-1].end > 500
+                style.effect == "single-word-pop" or len(group) >= style.max_words
+                or word.start - group[-1].end > 500
                 or group[-1].text.endswith((".", "?", "!"))
                 or sum(self.font.getlength(item.text) + self.gap for item in [*group, word]) > width * .86
             ):
@@ -144,10 +150,11 @@ class Painter:
             active = next((i for i in range(len(group) - 1, -1, -1)
                            if group[i].start <= ms < group[i].end + 60), -1)
             scale = 10 if active >= 0 else 0
-        elif effect == "word-pop" and active >= 0:
+        elif effect in ("word-pop", "single-word-pop") and active >= 0:
             word = group[active]
-            phase = min(1, (ms - word.start) / min(160, word.end - word.start))
-            scale = round(15 * (1 - abs(2 * phase - 1)))
+            pop_ms, peak_scale = (SINGLE_WORD_POP_MS, SINGLE_WORD_POP_SCALE) if effect == "single-word-pop" else (160, 15)
+            phase = min(1, (ms - word.start) / min(pop_ms, word.end - word.start))
+            scale = round(peak_scale * (1 - abs(2 * phase - 1)))
         return index, active if effect != "static" else -1, scale
 
     def paint(self, state):
@@ -163,6 +170,8 @@ class Painter:
         if effect == "animotion":
             # Reserve space for the largest word's pop so the line stays centered.
             total += max(lengths) * .10
+        elif effect == "single-word-pop":
+            total *= 1 + SINGLE_WORD_POP_SCALE / 100
         if total > self.width * .9:
             font = self.font_at(max(7, round(self.size * self.width * .88 / total)))
             lengths = [font.getlength(word.text) for word in group]
@@ -194,7 +203,7 @@ class Painter:
                 continue
             color = self.style.active if chosen and effect in ("word-highlight", "animotion") else self.style.fill
             active_font = (self.font_at(max(7, round(font.size * (100 + scale) / 100)))
-                           if chosen and scale and effect in ("word-pop", "animotion") else font)
+                           if chosen and scale and effect in ("word-pop", "animotion", "single-word-pop") else font)
             if chosen and effect == "highlight-box":
                 box = draw.textbbox((center, y), word.text, font=font, anchor="mm")
                 draw.rounded_rectangle((box[0] - 7, box[1] - 5, box[2] + 7, box[3] + 5),
@@ -203,7 +212,14 @@ class Painter:
                 dx, dy = round(font.size * .07), round(font.size * .11)
                 draw.text((center + dx, y + dy), word.text, font=active_font, anchor="mm",
                           fill=self.style.stroke, stroke_width=stroke_width, stroke_fill=self.style.stroke)
-            draw.text((center, y), word.text, font=active_font, anchor="mm", fill=color,
+            position = (center, y)
+            anchor = "mm"
+            if effect == "single-word-pop":
+                # Center each word's visible bounds, even as its size changes.
+                left, top, right, bottom = draw.textbbox((0, 0), word.text, font=active_font, stroke_width=stroke_width)
+                position = (self.width / 2 - (left + right) / 2, y - (top + bottom) / 2)
+                anchor = None
+            draw.text(position, word.text, font=active_font, anchor=anchor, fill=color,
                       stroke_width=stroke_width, stroke_fill=self.style.stroke)
         return image
 
