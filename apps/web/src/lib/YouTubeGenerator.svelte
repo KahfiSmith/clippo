@@ -80,7 +80,7 @@
   let size = $state(56);
   let captionEffect = $state<Effect>(singleWordPop.effect);
   let singleWordIndex = $state(0);
-  let subtitlePosition = $state<Position>('center');
+  let subtitlePosition = $state<Position>('bottom');
   let subtitleOpacity = $state(0);
   let title = $state<Title>({ text: '', position: 'top', background_opacity: 0, background_style: 'compact', size: 36 });
   let first = $state('');
@@ -216,7 +216,6 @@
 
   function chooseCaptionEffect(effect: Effect) {
     captionEffect = effect;
-    if (effect === singleWordPop.effect) subtitlePosition = 'center';
     if (effect !== 'animotion') return;
     fontId = animotion.font_id;
     color = animotion.fill;
@@ -673,12 +672,6 @@
     <details class="styling-panel" bind:open={clipStylingOpen}>
       <summary>Title &amp; subtitles</summary>
       <div class="stack styling-content">
-        {#if youtubeClipMode}
-          <div class="preview-strip">
-            {@render layoutPreview()}
-            <p class="field-help">Layout preview for the selected output ratio.</p>
-          </div>
-        {/if}
         <div class="form-row row-3">
           <div class="field">
             <label for="generator-subtitle">Subtitle</label>
