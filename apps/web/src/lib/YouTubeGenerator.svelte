@@ -78,9 +78,9 @@
   let stroke = $state('#101116');
   let strokeWidth = $state<number | undefined>(5);
   let size = $state(56);
-  let captionEffect = $state<Effect>('static');
+  let captionEffect = $state<Effect>(singleWordPop.effect);
   let singleWordIndex = $state(0);
-  let subtitlePosition = $state<Position>('bottom');
+  let subtitlePosition = $state<Position>('center');
   let subtitleOpacity = $state(0);
   let title = $state<Title>({ text: '', position: 'top', background_opacity: 0, background_style: 'compact', size: 36 });
   let first = $state('');

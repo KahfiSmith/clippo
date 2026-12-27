@@ -331,7 +331,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_label("Model (Whisper)").select_option("tiny")
         page.get_by_text("Subtitle styling", exact=True).click()
         expect(page.get_by_label("Stroke width (px)")).to_have_value("5")
-        page.get_by_label("Caption style").select_option("single-word-pop")
+        expect(page.get_by_label("Caption style")).to_have_value("single-word-pop")
         expect(page.get_by_label("Subtitle Location")).to_have_value("center")
         sample = page.get_by_role("img", name="Subtitle style preview").locator(".single-pop-word")
         expect(sample).to_have_count(1)
