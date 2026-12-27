@@ -5,6 +5,7 @@ Clippo is a local-first app for turning long videos into editable, exportable cl
 ## Reference Docs
 
 - [Run and use Clippo](../README.md) — local launch modes, YouTube segments, Local MP4, and styling.
+- [Title Overlay Preview](previews/title-overlay/README.md) — sample clips comparing title shape, position, size, and opacity.
 
 - [Architecture](architecture.md) — system boundaries, media flow, and milestones.
 - [API Contract](api.md) — current local API for clipping, transcripts, captions, templates, and exports.
