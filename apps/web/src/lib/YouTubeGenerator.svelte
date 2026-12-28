@@ -841,7 +841,7 @@
       <p class="field-help action-help">
         {#if youtubeClipMode}
           {#if selected.length}
-            {selected.length} {selected.length === 1 ? 'moment' : 'moments'} selected. Generate clips downloads each segment with yt-dlp and exports MP4s.
+            {selected.length} {selected.length === 1 ? 'moment' : 'moments'} selected. Generate clips saves each selected segment as an MP4.
           {:else}
             Scan heatmap or add a timestamp, then select moments to download and render clips.
           {/if}
