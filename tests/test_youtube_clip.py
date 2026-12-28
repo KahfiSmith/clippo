@@ -152,6 +152,8 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
         "-map", "0:v:0", "-map", "1:a:0", "-shortest",
         "-c:v", "copy", "-c:a", "aac", str(sample),
     )
+    audio_only = tmp_path / "audio-only.mp4"
+    ffmpeg("-i", str(sample), "-vn", "-c:a", "copy", str(audio_only))
 
     attempts = []
 
@@ -161,8 +163,9 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
         candidate = Path(cmd[cmd.index("-o") + 1])
         attempts.append((cmd[cmd.index("-f") + 1], candidate, deadline))
         if len(attempts) == 1:
+            shutil.copyfile(audio_only, candidate)
             candidate.with_suffix(".mp4.part").write_bytes(b"partial")
-            return 1, b"ERROR: ffmpeg exited with code 1"
+            return 0, b""
         assert not attempts[0][1].parent.exists()
         shutil.copyfile(sample, candidate)
         return 0, b""
@@ -257,8 +260,31 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
     assert client.get(route).json()["edits"] == {}
     assert list((settings.root / "segments").iterdir()) == [segment]
 
+    # Generate with new settings in a new project using the retained clean segment.
+    settings.media_path("exports", export["asset_id"]).unlink()
+    new_project = client.post("/api/v1/projects/youtube", headers=auth,
+                              json={"url": "https://youtu.be/abcdefghijk"}).json()
+    new_source = client.get(f"/api/v1/projects/{new_project['id']}").json()["source"]["id"]
+    monkeypatch.setattr(youtube_clip, "run_media", fake_run_media)
+    regenerated = client.post(f"/api/v1/sources/{new_source}/youtube/clips", headers=auth, json={
+        "request_id": str(uuid4()),
+        "clips": [{"name": "Reused clip", "start_ms": 1000, "end_ms": 4000}],
+        "aspect": "1:1", "captions": {"whisper_model": "tiny", "effect": "single-word-pop"},
+    })
+    assert regenerated.status_code == 202, regenerated.text
+    youtube_clip.process_youtube_clip(engine, settings, claim_job(engine), update_lease, require_lease)
+    regenerated_id = regenerated.json()[0]["id"]
+    regenerated_result = client.get(f"/api/v1/exports/{regenerated_id}").json()
+    assert regenerated_result["job"]["state"] == "succeeded"
+    with Session(engine) as db:
+        assert db.get(Export, regenerated_id).document["aspect"] == "1:1"
+        new_media = db.get(YouTubeClipMedia, regenerated_result["clip_id"])
+        new_segment = settings.media_path("segments", new_media.asset_id)
+    assert new_segment != segment and new_segment.samefile(segment)
+
     project_route = f"/api/v1/projects/{project_id}"
     assert client.post(f"{project_route}/trash", headers=auth).status_code == 200
     result = client.request("DELETE", project_route, headers=auth, json={"confirm_name": project["name"]})
     assert result.status_code == 200, result.text
     assert not segment.exists()
+    assert new_segment.is_file()

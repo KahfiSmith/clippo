@@ -16,11 +16,12 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from .captions import CaptionStyle, Painter, atlas, project_words
-from .db import Asset, Export, Job, Source, YouTubeClipMedia, new_id
+from .db import Asset, Clip, Export, Job, Source, YouTubeClipMedia, YouTubeSource, new_id
 from .editor_render import render
 from .library_fonts import get_font, library_path
-from .media import MediaError, probe, run_media, validate_output
+from .media import MediaError, MediaFacts, probe, run_media, validate_output
 from .providers import asr_available, resolve_model
+from .storage import StorageError
 from .transcripts import parse_transcript
 from .youtube_subtitles import caption_cues, timed_words
 
@@ -39,6 +40,7 @@ DOWNLOAD_ERRORS = {
     "format": "No suitable format was available for this YouTube segment.",
     "ffmpeg": "FFmpeg could not download or cut the selected YouTube streams. Try another timestamp or import an authorized local MP4.",
     "output": "The downloader returned no media for this range. Check the timestamps and retry.",
+    "invalid_media": "YouTube returned a segment with unreadable video data. Retry this export or import an authorized local MP4.",
     "unknown": "The YouTube downloader failed for this range. Try another timestamp or check the worker log.",
 }
 
@@ -128,7 +130,7 @@ def _run_download(cmd: list[str], deadline: float, heartbeat) -> tuple[int, byte
 
 def download_segment(
     video_id: str, start_ms: int, end_ms: int, output: Path, heartbeat, *, binary: str | None = None,
-) -> Path:
+) -> MediaFacts:
     if not VIDEO_ID.fullmatch(video_id):
         raise MediaError("Invalid YouTube video ID.")
     if not 0 <= start_ms < end_ms or end_ms - start_ms > MAX_SEGMENT_MS:
@@ -147,11 +149,18 @@ def download_segment(
             candidate = Path(folder) / output.name
             cmd = download_command(executable, video_id, start_ms, end_ms, candidate, fmt)
             returncode, stderr = _run_download(cmd, deadline, heartbeat)
+            failure = _download_failure(stderr, returncode)
             if returncode == 0 and candidate.is_file() and candidate.stat().st_size > 0:
-                candidate.replace(output)
-                return output
+                try:
+                    facts = probe(candidate, heartbeat)
+                except MediaError:
+                    failure = "invalid_media"
+                else:
+                    if facts.duration_ms >= 100:
+                        candidate.replace(output)
+                        return facts
+                    failure = "invalid_media"
 
-        failure = _download_failure(stderr, returncode)
         log.info("YouTube segment download attempt %d failed (%s, exit code %d)", attempt, failure, returncode)
         if failure in ("restricted", "tool", "rate_limit"):
             raise MediaError(DOWNLOAD_ERRORS[failure])
@@ -160,6 +169,37 @@ def download_segment(
     # A missing fallback format should not hide the failure of the original transfer.
     failure = failures[0] if failures[-1] == "format" else failures[-1]
     raise MediaError(DOWNLOAD_ERRORS[failure])
+
+
+def reuse_segment(engine, settings, video_id, start_ms, end_ms, output: Path, heartbeat) -> MediaFacts | None:
+    from .worker import file_hash
+
+    with Session(engine) as db:
+        asset = db.scalar(select(Asset).select_from(YouTubeSource)
+                          .join(Clip, Clip.source_id == YouTubeSource.source_id)
+                          .join(YouTubeClipMedia, YouTubeClipMedia.clip_id == Clip.id)
+                          .join(Asset, Asset.id == YouTubeClipMedia.asset_id)
+                          .join(Export, Export.clip_id == Clip.id)
+                          .join(Job, Job.id == Export.job_id)
+                          .where(YouTubeSource.video_id == video_id, Export.start_ms == start_ms,
+                                 Export.end_ms == end_ms, Job.kind == "youtube_clip", Job.state == "succeeded",
+                                 Asset.kind == "segments")
+                          .order_by(Export.created_at.desc()).limit(1))
+    if asset is None:
+        return None
+
+    try:
+        source = settings.media_path(asset.kind, asset.id)
+        # Give this job its own link before reading. Purging the original project can then unlink its copy safely.
+        os.link(source, output)
+        if file_hash(output, heartbeat) == asset.sha256:
+            facts = probe(output, heartbeat)
+            if facts.duration_ms >= 100:
+                return facts
+    except (OSError, StorageError, MediaError):
+        log.info("Saved YouTube segment is unavailable or invalid. Trying the download.")
+    output.unlink(missing_ok=True)
+    return None
 
 
 def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -> None:
@@ -207,16 +247,17 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
         with TemporaryDirectory(prefix="yt-clip-", dir=settings.root / "temp") as folder:
             if cached_asset is None:
                 downloaded = Path(folder) / "segment.mp4"
-                update_lease(engine, claim, stage="downloading", progress_percent=5)
-                download_segment(video_id, start_ms, end_ms, downloaded, heartbeat)
+                update_lease(engine, claim, stage="checking_source", progress_percent=5)
+                facts = reuse_segment(engine, settings, video_id, start_ms, end_ms, downloaded, heartbeat)
+                if facts is None:
+                    update_lease(engine, claim, stage="downloading", progress_percent=10)
+                    facts = download_segment(video_id, start_ms, end_ms, downloaded, heartbeat)
             else:
                 downloaded = settings.media_path(cached_asset.kind, cached_asset.id)
                 update_lease(engine, claim, stage="checking_source", progress_percent=15)
                 if not downloaded.is_file() or file_hash(downloaded, heartbeat) != cached_asset.sha256:
                     raise MediaError("The saved YouTube segment is missing or has changed. Generate the clip again.")
-
-            update_lease(engine, claim, stage="probing", progress_percent=20)
-            facts = probe(downloaded, heartbeat)
+                facts = probe(downloaded, heartbeat)
             actual_duration_ms = facts.duration_ms
             if actual_duration_ms < 100:
                 raise MediaError("The downloaded segment is too short to export.")
