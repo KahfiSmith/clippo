@@ -341,6 +341,8 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_label("Stroke width (px)").fill("4")
         page.get_by_label("Subtitle Location").select_option("top")
         page.get_by_text("Title overlay", exact=True).click()
+        expect(page.get_by_label("Title position", exact=True)).to_have_value("center")
+        expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("full")
         page.get_by_label("Title text").fill("Podcast highlight")
         page.get_by_role("button", name="Use center strip").click()
         expect(page.get_by_label("Layout preview")).to_have_count(0)
@@ -390,7 +392,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
                 saved = db.get(Export, export["id"])
                 job = db.get(Job, export["job"]["id"])
                 assert saved.document["layers"][1]["text"] == "Podcast highlight"
-                assert saved.document["layers"][1]["background_style"] == "compact"
+                assert saved.document["layers"][1]["background_style"] == "full"
                 assert job.config["captions"]["font_id"] == "folder-montserrat-bold"
                 assert job.config["captions"]["whisper_model"] == "tiny"
                 assert job.config["captions"]["effect"] == "single-word-pop"
@@ -493,7 +495,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.get_by_text("Title overlay", exact=True).click()
         page.get_by_label("Title text").fill("Podcast highlight")
         page.get_by_role("button", name="Use center strip").click()
-        expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("compact")
+        page.get_by_role("combobox", name="Title background", exact=True).select_option("compact")
         page.get_by_role("slider", name="Title font size", exact=False).fill("32")
         expect(page.get_by_role("img", name="Title style preview", exact=True)).to_be_visible()
         expect(page.get_by_label("Layout preview").get_by_text("Podcast highlight", exact=True)).to_be_visible()
