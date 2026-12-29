@@ -82,7 +82,7 @@
   let singleWordIndex = $state(0);
   let subtitlePosition = $state<Position>('bottom');
   let subtitleOpacity = $state(0);
-  let title = $state<Title>({ text: '', position: 'top', background_opacity: 0, background_style: 'compact', size: 36 });
+  let title = $state<Title>({ text: '', position: 'center', background_opacity: 0, background_style: 'full', size: 36 });
   let first = $state('');
   let last = $state('');
   let heatmapStatus = $state<Heatmap['status']>();
