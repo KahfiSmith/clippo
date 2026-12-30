@@ -21,7 +21,7 @@
   const changed = $derived(subtitles && JSON.stringify(edits) !== JSON.stringify(subtitles.edits));
   const currentWords = $derived(subtitles?.cues[selected]?.words.map((original, index) => {
     const key = `${selected}.${index}`;
-    return { key, original, value: edits[key] ?? original };
+    return { key, original, value: edits[key] ?? original, hidden: edits[key]?.hidden ?? false };
   }));
 
   onMount(() => {
@@ -48,6 +48,13 @@
     } else {
       edits[key] = next;
     }
+  }
+
+  function updateWordText(key: string, original: Word, text: string) {
+    const hidden = !text.trim();
+    updateWord(key, original, hidden
+      ? { ...original, hidden, joined: false }
+      : { text, hidden, joined: false });
   }
 
   async function renderCorrection(event: SubmitEvent) {
@@ -103,7 +110,10 @@
             <button type="button" class="button cue" aria-pressed={selected === index} disabled={busy}
               onclick={() => selectCue(index)}>
               <span class="mono muted">{timecode(cue.start_ms)}</span>
-              <span>{cue.words.map((word, wordIndex) => edits[`${index}.${wordIndex}`]?.text ?? word.text).join(' ')}</span>
+              <span>{cue.words.map((word, wordIndex) => {
+                const edit = edits[`${index}.${wordIndex}`];
+                return edit?.hidden ? '' : edit?.text ?? word.text;
+              }).filter(Boolean).join(' ') || 'All words hidden'}</span>
             </button>
           </li>
         {/each}
@@ -112,13 +122,14 @@
         <label class="timing-toggle"><input type="checkbox" bind:checked={showTiming} disabled={busy} /> Edit word timing</label>
         {#key selected}
           <div class="stack words">
-            {#each currentWords as { key, original, value }, index (key)}
+            {#each currentWords as { key, original, value, hidden }, index (key)}
               <div class="word-row">
                 <label class="field"><span>Word {index + 1}</span>
-                  <input type="text" maxlength="160" required disabled={busy} value={value.text}
-                    oninput={(event) => updateWord(key, original, { text: event.currentTarget.value, joined: false })} />
+                  <input type="text" maxlength="160" disabled={busy} value={hidden ? '' : value.text}
+                    placeholder={hidden ? 'Hidden in export' : undefined}
+                    oninput={(event) => updateWordText(key, original, event.currentTarget.value)} />
                 </label>
-                {#if showTiming}
+                {#if showTiming && !hidden}
                   <label class="field"><span>Start (ms)</span>
                     <input type="number" min="0" max={subtitles.duration_ms} required disabled={busy} value={value.start_ms}
                       oninput={(event) => updateWord(key, original, { start_ms: event.currentTarget.valueAsNumber })} />

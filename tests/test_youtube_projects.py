@@ -658,6 +658,8 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
         expect(edit_link).to_have_count(1)
         edit_link.click()
         expect(page.get_by_role("button", name="Render again")).to_be_disabled()
+        page.get_by_label("Word 1").fill("")
+        expect(page.get_by_role("button", name=re.compile("All words hidden"))).to_be_visible()
         page.get_by_role("button", name=re.compile("resiko")).click()
         expect(page.get_by_label("Word 1")).to_have_value("resiko")
         page.get_by_label("Word 1").fill("risiko")
@@ -666,7 +668,10 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
             page.get_by_role("button", name="Render again").click()
         assert sent.value.post_data_json == {
             "expected_revision": 1,
-            "edits": {"1.0": {"text": "risiko", "start_ms": 800, "end_ms": 1400, "joined": False}},
+            "edits": {
+                "0.0": {"text": "Hi", "start_ms": 200, "end_ms": 600, "hidden": True, "joined": False},
+                "1.0": {"text": "risiko", "start_ms": 800, "end_ms": 1400, "hidden": False, "joined": False},
+            },
         }
         expect(page.get_by_role("heading", name="Exports", exact=True)).to_be_visible()
         expect(page.get_by_role("link", name="Edit subtitles")).to_be_visible()

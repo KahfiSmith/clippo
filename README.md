@@ -28,6 +28,8 @@ When a rendered YouTube clip has automatic subtitles, choose **Edit subtitles** 
 
 YouTube exports made before subtitle editing was introduced need to be generated again once with automatic subtitles. Projects retain the downloaded segments used for subtitle editing until permanently deleted.
 
+Clear a word's field to omit that word from the export. The other words keep their timestamps. Type into the field again to show the word.
+
 ### Local MP4 and shared styling
 
 1. Import a recording, enter times as seconds or timecodes such as `23:48`, and select **Add moment**. Use **Preview → Play segment** to play just that range before selecting it for export.
