@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .editor import ASPECTS, Document
 from .media import MP4_INPUT, run_encoder, run_media
+from .title_text import GRAPHEMES, EmojiTitleFont, contains_emoji
 
 
 def rect(layer, width, height):
@@ -66,6 +67,35 @@ def _compact_title(layer, w, h, resolution):
     return result
 
 
+def _emoji_title(layer, w, h, resolution):
+    compact = layer.background_style == "compact"
+    alpha = round(layer.background_opacity * 255 / 100)
+    result = Image.new("RGBA", (w, h), (0, 0, 0, 0 if compact else alpha))
+    size_limit = min(round(layer.size * resolution / 720), h) if compact else min(layer.size, h // 2)
+    for size in range(max(8, size_limit), 7, -1):
+        font = EmojiTitleFont(size)
+        pad_x = max(1, round(size * .32)) if compact else 0
+        pad_y = max(1, round(size * .13)) if compact else 0
+        limit = max(1, int(w * .85) - 2 * pad_x) if compact else w
+        lines = _wrap_title(layer.text, font, limit) if compact else [layer.text]
+        if size == 8 and (len(lines) > 2 or any(font.getlength(line) > limit for line in lines)):
+            clusters = GRAPHEMES.findall(" ".join(layer.text.split()))
+            while clusters and font.getlength("".join(clusters) + "…") > limit:
+                clusters.pop()
+            lines = ["".join(clusters).rstrip() + "…"]
+        if not lines or len(lines) > 2 or any(font.getlength(line) > limit for line in lines):
+            continue
+        text = font.block(lines, layer.color, max(1, round(size * .18)))
+        if text.width <= limit and text.height + 2 * pad_y <= h:
+            x, y = (w - text.width) // 2, (h - text.height) // 2
+            if compact and alpha:
+                ImageDraw.Draw(result).rectangle((x - pad_x, y - pad_y, x + text.width + pad_x, y + text.height + pad_y),
+                                                 fill=(0, 0, 0, alpha))
+            result.alpha_composite(text, (x, y))
+            break
+    return result
+
+
 def graphics_file(file, layer, w, h, images, *, resolution=720):
     if layer.kind == "image":
         with Image.open(images[layer.asset_id]) as source:
@@ -76,6 +106,8 @@ def graphics_file(file, layer, w, h, images, *, resolution=720):
                 result = Image.new("RGBA", (w, h))
                 thumb = ImageOps.contain(image, (w, h))
                 result.paste(thumb, ((w - thumb.width) // 2, (h - thumb.height) // 2))
+    elif contains_emoji(layer.text):
+        result = _emoji_title(layer, w, h, resolution)
     elif layer.background_style == "compact":
         result = _compact_title(layer, w, h, resolution)
     else:
