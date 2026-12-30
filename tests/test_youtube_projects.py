@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from clippo.captions import CaptionStyle, Painter, Word
 from clippo.db import Export, Job, open_engine
+from clippo.editor import Layer
 from clippo.editor_render import graphics_file
 from clippo.providers import asr_available
 from clippo.youtube_generator import GenerateInput, document_for
@@ -196,6 +197,23 @@ def test_text_and_timed_subtitles_render_translucent_strips(tmp_path):
     frame = painter.paint(painter.state(500))
     assert frame.getpixel((0, round(640 * .16))) == (0, 0, 0, 102)
     assert frame.getpixel((0, 0)) == (0, 0, 0, 0)
+
+
+@pytest.mark.parametrize("style", ["full", "compact"])
+def test_title_overlay_draws_two_colored_crying_emoji_and_a_font_fallback(tmp_path, style):
+    layer = Layer(id="title", kind="text", text="Clippo 😭😭 🔥", size=36, background_style=style)
+    output = tmp_path / "title.png"
+    graphics_file(output, layer, 720, 140, {})
+
+    with Image.open(output) as overlay:
+        pixels = overlay.load()
+        colored_columns = [x for x in range(overlay.width) if any(
+            alpha > 180 and max(red, green, blue) - min(red, green, blue) > 60
+            for red, green, blue, alpha in (pixels[x, y] for y in range(overlay.height))
+        )]
+        assert colored_columns
+        assert sum(right - left > 2 for left, right in zip(colored_columns, colored_columns[1:])) == 1
+        assert overlay.getbbox()[2] > colored_columns[-1] + 12
 
 
 def test_compact_title_renders_tight_background_and_wraps_long_text(tmp_path):
