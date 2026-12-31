@@ -337,7 +337,6 @@
         name: 'Manual moment', start_ms: Math.max(0, start - localPadding),
         end_ms: Math.min(duration, end + localPadding)
       });
-      first = last = '';
     });
   }
 
