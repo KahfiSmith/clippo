@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from PIL import Image
+from PIL import Image, ImageStat
 from playwright.sync_api import expect, sync_playwright
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from clippo.db import Export, Job, open_engine
 from clippo.editor import Layer
 from clippo.editor_render import graphics_file
 from clippo.providers import asr_available
+from clippo.title_text import TitleFont
 from clippo.youtube_generator import GenerateInput, document_for
 from clippo.youtube_heatmap import heatmap_moments, video_metadata
 
@@ -216,6 +217,17 @@ def test_title_overlay_draws_two_colored_crying_emoji_and_a_font_fallback(tmp_pa
         assert overlay.getbbox()[2] > colored_columns[-1] + 12
 
 
+def test_medium_title_increases_aileron_text_weight_without_stroking_emoji():
+    regular = TitleFont(30)
+    medium = TitleFont(30, medium=True)
+    text = "bigmoskyyy"
+    regular_ink = ImageStat.Stat(regular.line(text, "white").getchannel("A")).sum[0]
+    medium_ink = ImageStat.Stat(medium.line(text, "white").getchannel("A")).sum[0]
+    assert medium.text.getname() == ("Aileron", "Regular")
+    assert regular_ink < medium_ink < regular_ink * 1.25
+    assert medium.line("😭😭🔥", "white") == regular.line("😭😭🔥", "white")
+
+
 @pytest.mark.parametrize("title", ["Clippo", "Clippo😭😭"])
 def test_full_width_title_background_fits_the_rendered_text(tmp_path, title):
     layer = Layer(id="title", kind="text", text=title, size=30, background_style="full", background_opacity=50)
@@ -403,7 +415,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         title_preview = page.get_by_role("img", name="Title style preview", exact=True)
         expect(title_preview).to_be_visible()
         title_sample = title_preview.get_by_text("Podcast highlight😭😭", exact=True)
-        expect(title_sample).to_have_css("font-weight", "400")
+        expect(title_sample).to_have_css("font-weight", "500")
         expect(page.get_by_role("img", name="Subtitle style preview")).to_be_visible()
         expect(page.get_by_role("button", name="YouTube link")).to_have_attribute("aria-pressed", "true")
         expect(page.get_by_label("Video file")).to_have_count(0)

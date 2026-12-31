@@ -31,10 +31,11 @@ def _crying_face(size: int) -> Image.Image:
 
 
 class TitleFont:
-    def __init__(self, size: int):
+    def __init__(self, size: int, *, medium: bool = False):
         self.size = size
         self.icon_pad = max(1, round(size * .05))
         self.text = ImageFont.load_default(size)
+        self.text_stroke = size * .005 if medium else 0
 
     @cached_property
     def emoji(self) -> ImageFont.FreeTypeFont:
@@ -61,25 +62,26 @@ class TitleFont:
                 icon = _crying_face(self.size)
                 y = -round(self.size * .85)
                 bounds = (self.icon_pad, y, self.icon_pad + icon.width, y + icon.height)
-                items.append((x + self.icon_pad, y, icon, None))
+                items.append((x + self.icon_pad, y, icon, None, 0))
                 advance = self.size + 2 * self.icon_pad
             else:
-                bounds = font.getbbox(part, anchor="ls")
-                items.append((x, 0, part, font))
+                stroke = self.text_stroke if font is self.text else 0
+                bounds = font.getbbox(part, anchor="ls", stroke_width=stroke)
+                items.append((x, 0, part, font, stroke))
                 advance = font.getlength(part)
             left = min(left, floor(x + bounds[0]))
             right = max(right, ceil(x + max(bounds[2], advance)))
-            top = min(top, bounds[1])
-            bottom = max(bottom, bounds[3])
+            top = min(top, floor(bounds[1]))
+            bottom = max(bottom, ceil(bounds[3]))
             x += advance
 
         image = Image.new("RGBA", (max(1, right - left), max(1, bottom - top)))
         draw = ImageDraw.Draw(image)
-        for x, y, part, font in items:
+        for x, y, part, font, stroke in items:
             if font is None:
                 image.alpha_composite(part, (round(x - left), y - top))
             else:
-                draw.text((x - left, -top), part, fill=fill, font=font, anchor="ls")
+                draw.text((x - left, -top), part, fill=fill, font=font, anchor="ls", stroke_width=stroke)
         return image
 
     def block(self, lines, fill, spacing):
