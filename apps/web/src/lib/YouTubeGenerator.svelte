@@ -28,6 +28,7 @@
   } satisfies Record<Effect, string>;
   const subtitleY: Record<Position, number> = { top: .16, center: singleWordPop.y, bottom: .78 };
   const singleWordSample = ['Ini', 'baru', 'mulai.'];
+  const defaultMaxClips = 1;
   const titleTop: Record<Position, number> = { top: 8, center: 44.5, bottom: 81 };
   const fieldLabels: Record<string, string> = {
     clips: 'Selected moments', start_ms: 'Start time', end_ms: 'End time', name: 'Clip name',
@@ -77,7 +78,7 @@
   let trackingMode = $state<TrackingMode>('auto');
   let aspect = $state<Aspect>('9:16');
   let padding = $state(0);
-  let limit = $state(10);
+  let limit = $state(defaultMaxClips);
   let searchMode = $state<'heatmap' | 'manual'>('heatmap');
   let captionChoice = $state<string>();
   let lastCaptionChoice = $state<string>();
@@ -91,7 +92,7 @@
   let singleWordIndex = $state(0);
   let subtitlePosition = $state<Position>('bottom');
   let subtitleOpacity = $state(0);
-  let title = $state<Title>({ text: '', position: 'center', background_opacity: 60, background_style: 'full', size: 30 });
+  let title = $state<Title>({ text: '', position: 'center', background_opacity: 60, background_style: 'compact', size: 30 });
   let first = $state('');
   let last = $state('');
   let heatmapStatus = $state<Heatmap['status']>();
@@ -161,7 +162,7 @@
         subtitleOpacity = draft.subtitleOpacity ?? 0;
         aspect = draft.aspect ?? '9:16';
         padding = draft.padding ?? 0;
-        limit = draft.limit ?? 10;
+        limit = draft.limit ?? defaultMaxClips;
         stroke = draft.stroke ?? '#101116';
         strokeWidth = draft.strokeWidth;
         whisperModel = draft.whisperModel ?? whisperModel;
