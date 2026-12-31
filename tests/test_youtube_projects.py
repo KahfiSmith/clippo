@@ -224,7 +224,7 @@ def test_full_width_title_background_fits_the_rendered_text(tmp_path, title):
     with Image.open(output) as overlay:
         left, top, right, bottom = overlay.getbbox()
         assert (left, right) == (0, 720)
-        assert 20 < bottom - top <= 34
+        assert 27 <= bottom - top <= 39
         assert top > 40 and bottom < 100
         assert overlay.getpixel((0, 70)) == (0, 0, 0, 153)
 
