@@ -722,6 +722,7 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
         edit_link = page.get_by_role("region", name="Exports").get_by_role("link", name="Edit subtitles")
         expect(edit_link).to_have_count(1)
         edit_link.click()
+        expect(page).to_have_url(f"{url}{editor_url}")
         page.reload()
         expect(page.get_by_role("button", name="Render again")).to_be_disabled()
         page.get_by_role("button", name="100 ms earlier").click()
