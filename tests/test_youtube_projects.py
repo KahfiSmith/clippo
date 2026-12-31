@@ -79,7 +79,7 @@ def test_browser_youtube_timestamps_then_attach_and_edit(settings, fixture_video
         page.set_default_timeout(20_000)
         page.route("https://i.ytimg.com/**", lambda intercepted: intercepted.abort())
         page.goto(url)
-        page.route("**/youtube/moments?seconds=45", lambda intercepted: intercepted.fulfill(
+        page.route("**/youtube/moments?seconds=45&limit=1", lambda intercepted: intercepted.fulfill(
             json={"status": "no_markers", "moments": []},
         ))
         expect(page.get_by_label("Project name")).to_have_count(0)
@@ -300,7 +300,7 @@ def test_youtube_preview_uses_the_range_and_stops_at_its_end(settings, tmp_path)
         page.route("https://www.youtube-nocookie.com/embed/**", lambda route: route.fulfill(
             content_type="text/html", body=frame_html,
         ))
-        page.route(f"{url}/api/v1/sources/{source_id}/youtube/moments?seconds=45", lambda route: route.fulfill(
+        page.route(f"{url}/api/v1/sources/{source_id}/youtube/moments?seconds=45&limit=2", lambda route: route.fulfill(
             json={
                 "status": "available",
                 "moments": [
@@ -310,6 +310,9 @@ def test_youtube_preview_uses_the_range_and_stops_at_its_end(settings, tmp_path)
             },
         ))
         page.goto(f"{url}/projects/{project['id']}")
+        max_clips = page.get_by_label("Max clips", exact=True)
+        expect(max_clips).to_have_value("1")
+        max_clips.fill("2")
         page.get_by_role("button", name="Scan heatmap").click()
         moments = page.get_by_role("list", name="Available moments")
         moments.get_by_role("button", name="Preview", exact=True).first.click()
@@ -386,7 +389,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_label("Stroke width (px)").fill("4")
         subtitle_position.get_by_text("Top", exact=True).click()
         expect(page.get_by_role("group", name="Title position", exact=True).get_by_role("radio", name="Center")).to_be_checked()
-        expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("full")
+        expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("compact")
         expect(page.get_by_role("slider", name="Title background opacity (60%)")).to_have_value("60")
         expect(page.get_by_role("slider", name="Title font size (30px)")).to_have_value("30")
         page.get_by_label("Title text").fill("Podcast highlight")
@@ -437,7 +440,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
                 saved = db.get(Export, export["id"])
                 job = db.get(Job, export["job"]["id"])
                 assert saved.document["layers"][1]["text"] == "Podcast highlight 😭😭"
-                assert saved.document["layers"][1]["background_style"] == "full"
+                assert saved.document["layers"][1]["background_style"] == "compact"
                 assert job.config["captions"]["font_id"] == "folder-montserrat-bold"
                 assert job.config["captions"]["whisper_model"] == "tiny"
                 assert job.config["captions"]["effect"] == "single-word-pop"
@@ -468,7 +471,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page = browser.new_page(permissions=["clipboard-read", "clipboard-write"])
         page.set_default_timeout(20_000)
         page.route("https://i.ytimg.com/**", lambda intercepted: intercepted.abort())
-        moments_url = f"{url}/api/v1/sources/{source_id}/youtube/moments?seconds=45"
+        moments_url = f"{url}/api/v1/sources/{source_id}/youtube/moments?seconds=45&limit=1"
         page.route(moments_url, lambda intercepted: intercepted.fulfill(
             json={
                 "status": "available", "moments": [{"start_ms": 1500, "end_ms": 2900, "score": .92}],
