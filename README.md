@@ -13,6 +13,8 @@ Install Python 3.12 or newer with [uv](https://docs.astral.sh/uv/), Node.js 22.1
 
 Both commands run directly on your machine and start the API on port 8765 and the media worker. They install locked dependencies and apply local migrations. Keep the terminal open. Press **Ctrl+C** to stop the launcher before switching modes or restarting after an update. Set `CLIPPO_STORAGE` to choose a different data directory.
 
+Run `./scripts/install-launcher.sh` once from the checkout to install `clippo` in `~/.local/bin`. With that directory on your `PATH`, use `clippo` for development or `clippo built` for the local app from any directory. The installer keeps existing launchers. Pass a different bin directory as its only argument if needed.
+
 ## Use the Clipper workspace
 
 ### YouTube link
