@@ -20,7 +20,7 @@ To apply updates, stop Clippo, update the checkout, then run the same launcher m
 
 Clippo includes fonts from Fredoka, Nunito, Montserrat, Plus Jakarta Sans, Roboto, and Public Sans. The Clipper reads additional TTF and OTF fonts from `apps/backend/clippo/fonts/`. Copy a font into that folder and reload Clippo to refresh the picker. The clip editor can also upload a font into managed storage.
 
-Exported titles use Pillow's bundled Aileron Regular. Title rendering uses the transparent `crying-face.png` asset for `😭` and a Noto Emoji font for other emoji. The icon is based on the project owner's visual reference. The emoji assets and the Noto license ship in `apps/backend/clippo/title_assets/`. [Noto Emoji](https://github.com/googlefonts/noto-emoji)
+Exported titles use Pillow's bundled Aileron Regular. Full-width titles add a slight stroke to the letters to approximate medium weight. Title rendering uses the transparent `crying-face.png` asset for `😭` and a Noto Emoji font for other emoji. The icon is based on the project owner's visual reference. The emoji assets and the Noto license ship in `apps/backend/clippo/title_assets/`. [Noto Emoji](https://github.com/googlefonts/noto-emoji)
 
 Portable template bundles reference Fredoka Bold and Nunito Black by their built-in IDs and include referenced fonts uploaded through the editor. Use those font sources for portable bundles. The storage backup includes uploaded library fonts. Back up custom files you add to the repository font folder separately.
 
