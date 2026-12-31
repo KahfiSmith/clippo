@@ -92,7 +92,7 @@
   let singleWordIndex = $state(0);
   let subtitlePosition = $state<Position>('bottom');
   let subtitleOpacity = $state(0);
-  let title = $state<Title>({ text: '', position: 'center', background_opacity: 60, background_style: 'compact', size: 30 });
+  let title = $state<Title>({ text: '', position: 'center', background_opacity: 60, background_style: 'full', size: 30 });
   let first = $state('');
   let last = $state('');
   let heatmapStatus = $state<Heatmap['status']>();
@@ -933,7 +933,7 @@
   }
   .title-demo { display: grid; place-items: center; min-block-size: 3rem; background: var(--field); color: white; }
   .full-title-text {
-    display: grid; place-items: center; inline-size: 100%; padding: .167em .4em;
+    display: grid; place-items: center; inline-size: 100%; padding: .26em .4em;
     line-height: 1.05; text-align: center; overflow-wrap: anywhere;
   }
   .sample { transform: translateY(-50%); padding: .12rem .15rem; }
