@@ -136,7 +136,7 @@
     const text = title.text.trim();
     if (!text) return '';
     const base = text.replace(/(?:\s*😭\uFE0F?)+$/u, '');
-    return base ? `${base} 😭😭` : '😭😭';
+    return `${base}😭😭`;
   });
   const versions = $derived(transcript && !transcripts.some((item) => item.id === transcript.id)
     ? [transcript, ...transcripts] : transcripts);
