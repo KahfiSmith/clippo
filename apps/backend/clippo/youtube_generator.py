@@ -24,12 +24,17 @@ CropAnchor = Literal["center", "left", "right"]
 Layout = Literal[CropAnchor, "split-left", "split-right", "auto", "person"]
 CROP_ANCHOR_X = {"center": .5, "left": 0.0, "right": 1.0}
 TITLE_HEIGHT = .11
-TITLE_TOP = {"top": .08, "center": (1 - TITLE_HEIGHT) / 2, "bottom": .81}
+TITLE_TOP = {
+    "top": .08,
+    "center": (1 - TITLE_HEIGHT) / 2,
+    "lower": .675 - TITLE_HEIGHT / 2,
+    "bottom": .81,
+}
 
 
 class TitleOverlay(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=123)]
-    position: Literal["top", "center", "bottom"] = "top"
+    position: Literal["top", "center", "lower", "bottom"] = "top"
     background_opacity: int = Field(default=0, ge=0, le=100)
     background_style: TextBackground | None = None
     size: int | None = Field(default=None, ge=12, le=160)

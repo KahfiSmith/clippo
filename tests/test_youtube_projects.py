@@ -393,9 +393,10 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_label("Font Subtitle").select_option(label="Montserrat Bold")
         page.get_by_label("Stroke width (px)").fill("4")
         subtitle_position.get_by_text("Top", exact=True).click()
-        expect(page.get_by_role("group", name="Title position", exact=True).get_by_role("radio", name="Center")).to_be_checked()
+        title_position = page.get_by_role("group", name="Title position", exact=True)
+        expect(title_position.get_by_role("radio", name="Lower")).to_be_checked()
         expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("full")
-        expect(page.get_by_role("slider", name="Title background opacity (60%)")).to_have_value("60")
+        expect(page.get_by_role("slider", name="Title background opacity (50%)")).to_have_value("50")
         expect(page.get_by_role("slider", name="Title font size (30px)")).to_have_value("30")
         page.get_by_label("Title text").fill("Podcast highlight")
         expect(page.get_by_label("Layout preview")).to_have_count(0)
@@ -432,7 +433,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         assert payload["captions"]["effect"] == "single-word-pop"
         assert payload["captions"]["stroke_width"] == 4
         assert payload["captions"]["y"] == .16
-        assert payload["title_overlay"]["position"] == "center"
+        assert payload["title_overlay"]["position"] == "lower"
 
         projects = client.get("/api/v1/projects").json()
         assert len(projects) == 1
@@ -445,8 +446,11 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
             with Session(engine) as db:
                 saved = db.get(Export, export["id"])
                 job = db.get(Job, export["job"]["id"])
-                assert saved.document["layers"][1]["text"] == "Podcast highlight 😭😭"
-                assert saved.document["layers"][1]["background_style"] == "full"
+                title = saved.document["layers"][1]
+                assert title["text"] == "Podcast highlight 😭😭"
+                assert title["background_style"] == "full"
+                assert title["background_opacity"] == 50
+                assert title["y"] + title["h"] / 2 == pytest.approx(.675)
                 assert job.config["captions"]["font_id"] == "folder-montserrat-bold"
                 assert job.config["captions"]["whisper_model"] == "tiny"
                 assert job.config["captions"]["effect"] == "single-word-pop"
@@ -553,7 +557,11 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.get_by_role("group", name="Subtitle position").get_by_text("Top", exact=True).click()
         page.get_by_label("Subtitle background opacity", exact=False).fill("40")
         page.get_by_label("Title text").fill("Podcast highlight 😭😭")
-        page.get_by_role("button", name="Use center strip").click()
+        title_position = page.get_by_role("group", name="Title position", exact=True)
+        title_position.get_by_text("Center", exact=True).click()
+        page.get_by_role("slider", name="Title background opacity (50%)", exact=True).fill("75")
+        page.get_by_role("button", name="Use lower strip").click()
+        expect(title_position.get_by_role("radio", name="Lower")).to_be_checked()
         page.get_by_role("combobox", name="Title background", exact=True).select_option("compact")
         page.get_by_role("slider", name="Title font size", exact=False).fill("32")
         expect(page.get_by_role("img", name="Title style preview", exact=True)).to_be_visible()
@@ -574,9 +582,9 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         assert document["captions"]["y"] == .16
         assert document["captions"]["background_opacity"] == 40
         title = document["layers"][2]
-        assert title["text"] == "Podcast highlight 😭😭" and title["background_opacity"] == 60
+        assert title["text"] == "Podcast highlight 😭😭" and title["background_opacity"] == 50
         assert title["size"] == 32 and title["background_style"] == "compact"
-        assert title["y"] + title["h"] / 2 == .5
+        assert title["y"] + title["h"] / 2 == pytest.approx(.675)
 
         request = sent.value.post_data_json
         replay = client.post(generator, headers=auth, json=request)

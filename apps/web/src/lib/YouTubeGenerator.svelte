@@ -17,11 +17,16 @@
   type Aspect = NonNullable<Generation['aspect']>;
   type Effect = NonNullable<NonNullable<Generation['captions']>['effect']>;
   type Title = NonNullable<Generation['title_overlay']>;
-  type Position = Title['position'];
+  type TitlePosition = Title['position'];
+  type Position = Exclude<TitlePosition, 'lower'>;
   type WhisperLanguage = '' | NonNullable<Schema['TranscribeInput']['language']>;
   const positions: { value: Position; label: string }[] = [
     { value: 'top', label: 'Top' }, { value: 'center', label: 'Center' }, { value: 'bottom', label: 'Bottom' }
   ];
+  const titlePositions: { value: TitlePosition; label: string }[] = [
+    ...positions.slice(0, 2), { value: 'lower', label: 'Lower' }, ...positions.slice(2)
+  ];
+  const defaultTitlePlacement = { position: 'lower', background_opacity: 50 } satisfies Pick<Title, 'position' | 'background_opacity'>;
   const captionStyles = {
     animotion: 'Animotion', static: 'Static', 'word-highlight': 'Word highlight', 'word-pop': 'Word pop',
     [singleWordPop.effect]: 'Single Word Pop', 'word-reveal': 'Word reveal', typewriter: 'Typewriter',
@@ -30,7 +35,7 @@
   const subtitleY: Record<Position, number> = { top: .16, center: singleWordPop.y, bottom: .78 };
   const singleWordSample = ['Ini', 'baru', 'mulai.'];
   const defaultMaxClips = 1;
-  const titleTop: Record<Position, number> = { top: 8, center: 44.5, bottom: 81 };
+  const titleTop: Record<TitlePosition, number> = { top: 8, center: 44.5, lower: 62, bottom: 81 };
   const fieldLabels: Record<string, string> = {
     clips: 'Selected moments', start_ms: 'Start time', end_ms: 'End time', name: 'Clip name',
     layout: 'Crop', speaker_fallback: 'Fallback crop', aspect: 'Ratio', seconds: 'Clip length',
@@ -94,7 +99,7 @@
   let singleWordIndex = $state(0);
   let subtitlePosition = $state<Position>('bottom');
   let subtitleOpacity = $state(0);
-  let title = $state<Title>({ text: '', position: 'center', background_opacity: 60, background_style: 'full', size: 30 });
+  let title = $state<Title>({ text: '', ...defaultTitlePlacement, background_style: 'full', size: 30 });
   let first = $state('');
   let last = $state('');
   let heatmapStatus = $state<Heatmap['status']>();
@@ -484,11 +489,11 @@
   </div>
 {/snippet}
 
-{#snippet positionField(label: string, name: string, position: Position, onSelect: (value: Position) => void, disabled = false)}
+{#snippet positionField<T extends TitlePosition>(label: string, name: string, options: { value: T; label: string }[], position: T, onSelect: (value: T) => void, disabled = false)}
   <fieldset class="position-field" disabled={disabled || !!busy}>
     <legend>{label}</legend>
     <div class="position-options">
-      {#each positions as option (option.value)}
+      {#each options as option (option.value)}
         <label>
           <input class="sr-only" type="radio" {name} value={option.value} checked={position === option.value}
             onchange={() => onSelect(option.value)} />
@@ -682,7 +687,8 @@
           <label class="field"><span>Title text</span>
             <input type="text" maxlength="120" placeholder="Optional title" bind:value={title.text} disabled={!!busy} />
           </label>
-          {@render positionField('Title position', 'title-position', title.position, (position) => { title.position = position; })}
+          {@render positionField('Title position', 'title-position', titlePositions, title.position,
+            (position) => { title.position = position; })}
           {#if titleText}
             <div class="title-demo" role="img" aria-label="Title style preview">
               {@render previewTitle(`${titleSize * .55}px`)}
@@ -699,7 +705,7 @@
             }}>
             <span>Subtitles</span><span aria-hidden="true">{captionMode === 'off' ? 'Off' : 'On'}</span>
           </button>
-          {@render positionField('Subtitle position', 'subtitle-position', subtitlePosition,
+          {@render positionField('Subtitle position', 'subtitle-position', positions, subtitlePosition,
             (position) => { subtitlePosition = position; }, captionMode === 'off')}
           <p id="generator-subtitle-status" class="field-help">
             {#if captionMode === 'off'}
@@ -732,7 +738,7 @@
             </label>
             <div>
               <button class="button compact" type="button" disabled={!!busy}
-                onclick={() => { title.position = 'center'; title.background_opacity = 60; }}>Use center strip</button>
+                onclick={() => Object.assign(title, defaultTitlePlacement)}>Use lower strip</button>
             </div>
           </section>
 
@@ -1002,7 +1008,7 @@
   .position-field legend { margin-block-end: .35rem; padding: 0; font-size: .86rem; font-weight: 600; }
   .position-field:disabled { opacity: .5; }
   .position-options {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .15rem;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .15rem;
     padding: .18rem; background: var(--field); border: 1px solid var(--border); border-radius: .46rem;
   }
   .position-options label { position: relative; min-inline-size: 0; }
