@@ -1685,7 +1685,7 @@ export interface components {
              * @default top
              * @enum {string}
              */
-            position: "top" | "center" | "bottom";
+            position: "top" | "center" | "lower" | "bottom";
             /**
              * Background Opacity
              * @default 0
