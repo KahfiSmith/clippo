@@ -13,12 +13,16 @@
   let subtitles = $state<Schema['YouTubeSubtitles']>();
   let item = $state<Schema['ExportView']>();
   let edits = $state<Record<string, Edit>>({});
+  const maxOffset = 60_000;
+  let offsetInput = $state<number | undefined>(0);
   let video = $state<HTMLVideoElement>();
   let selected = $state(0);
   let showTiming = $state(false);
   let busy = $state(false);
   let error = $state('');
-  const changed = $derived(subtitles && JSON.stringify(edits) !== JSON.stringify(subtitles.edits));
+  const offsetMs = $derived(offsetInput ?? 0);
+  const changed = $derived(subtitles && (offsetMs !== (subtitles.offset_ms ?? 0) ||
+    JSON.stringify(edits) !== JSON.stringify(subtitles.edits)));
   const currentWords = $derived(subtitles?.cues[selected]?.words.map((original, index) => {
     const key = `${selected}.${index}`;
     return { key, original, value: edits[key] ?? original, hidden: edits[key]?.hidden ?? false };
@@ -33,6 +37,7 @@
       item = exported;
       subtitles = captions;
       edits = { ...captions.edits };
+      offsetInput = captions.offset_ms ?? 0;
     }).catch((cause) => { error = errorMessage(cause); });
   });
 
@@ -57,6 +62,10 @@
       : { text, hidden, joined: false });
   }
 
+  function adjustOffset(delta: number) {
+    offsetInput = Math.max(-maxOffset, Math.min(maxOffset, offsetMs + delta));
+  }
+
   async function renderCorrection(event: SubmitEvent) {
     event.preventDefault();
     if (!item || !subtitles || busy || !changed) return;
@@ -72,7 +81,7 @@
     error = '';
     try {
       await send<Schema['ExportView']>('POST', `/exports/${item.id}/subtitles`, {
-        expected_revision: subtitles.revision, edits
+        expected_revision: subtitles.revision, edits, offset_ms: offsetMs
       });
       await goto('/exports');
     } catch (cause) {
@@ -103,6 +112,17 @@
       <div class="section-header">
         <h2>Subtitle lines</h2>
         <button class="button primary" disabled={busy || !changed}>{busy ? 'Queuing…' : 'Render again'}</button>
+      </div>
+      <div class="subtitle-offset">
+        <label class="field"><span>Subtitle offset (ms)</span>
+          <input type="number" min={-maxOffset} max={maxOffset} step="1" bind:value={offsetInput}
+            disabled={busy} aria-describedby="subtitle-offset-help" />
+        </label>
+        <button type="button" class="button compact" disabled={busy || offsetMs <= -maxOffset}
+          onclick={() => adjustOffset(-100)}>100 ms earlier</button>
+        <button type="button" class="button compact" disabled={busy || offsetMs >= maxOffset}
+          onclick={() => adjustOffset(100)}>100 ms later</button>
+        <p id="subtitle-offset-help" class="field-help">Negative shows all subtitles earlier. Positive shows them later.</p>
       </div>
       <ul class="cue-list" aria-label="Subtitle lines">
         {#each subtitles.cues as cue, index}
@@ -153,6 +173,9 @@
 <style>
   .subtitle-editor { display: grid; grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr); gap: 1rem; align-items: start; }
   .clip-preview video { width: 100%; max-height: 65vh; }
+  .subtitle-offset { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; }
+  .subtitle-offset .field { flex: 0 1 10rem; }
+  .subtitle-offset p { flex: 1 0 100%; }
   .cue-list { display: grid; gap: .35rem; list-style: none; overflow: auto; max-height: 16rem; margin: 0; padding: 0 .3rem 0 0; }
   .cue { width: 100%; justify-content: flex-start; align-items: start; text-align: left; }
   .cue[aria-pressed="true"] { border-color: var(--accent); }
