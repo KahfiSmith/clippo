@@ -398,13 +398,15 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("full")
         expect(page.get_by_role("slider", name="Title background opacity (50%)")).to_have_value("50")
         expect(page.get_by_role("slider", name="Title font size (30px)")).to_have_value("30")
-        with page.expect_response(lambda response: response.url.endswith("/library/builtin-public-sans-regular/content")) as font:
+        with page.expect_response(lambda response: response.url.endswith("/library/builtin-public-sans-medium/content")) as font:
             page.get_by_label("Title text").fill("Podcast highlight")
         assert font.value.ok
         expect(page.get_by_label("Layout preview")).to_have_count(0)
         title_preview = page.get_by_role("img", name="Title style preview", exact=True)
         expect(title_preview).to_be_visible()
-        expect(title_preview.get_by_text("Podcast highlight 😭😭", exact=True)).to_have_css("font-family", '"Clippo Title", sans-serif')
+        title_sample = title_preview.get_by_text("Podcast highlight 😭😭", exact=True)
+        expect(title_sample).to_have_css("font-family", '"Clippo Title", sans-serif')
+        expect(title_sample).to_have_css("font-weight", "500")
         expect(page.get_by_role("img", name="Subtitle style preview")).to_be_visible()
         expect(page.get_by_role("button", name="YouTube link")).to_have_attribute("aria-pressed", "true")
         expect(page.get_by_label("Video file")).to_have_count(0)

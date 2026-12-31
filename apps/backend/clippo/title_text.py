@@ -8,7 +8,7 @@ from pathlib import Path
 import regex
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from .library_fonts import FONT_DIR, PUBLIC_SANS_REGULAR
+from .library_fonts import FONT_DIR, PUBLIC_SANS_MEDIUM
 
 ASSETS = Path(__file__).with_name("title_assets")
 GRAPHEMES = regex.compile(r"\X")
@@ -36,7 +36,7 @@ class TitleFont:
     def __init__(self, size: int, *, full_width: bool):
         self.size = size
         self.icon_pad = max(1, round(size * .05))
-        self.text = (ImageFont.truetype(FONT_DIR / PUBLIC_SANS_REGULAR, size)
+        self.text = (ImageFont.truetype(FONT_DIR / PUBLIC_SANS_MEDIUM, size)
                      if full_width else ImageFont.load_default(size))
 
     @cached_property
