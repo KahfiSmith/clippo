@@ -4,12 +4,12 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .captions import CaptionStyle, Effect as CaptionEffect, HexColor
-from .contracts import ExportInput, ExportView, Name, TrimInput
+from .contracts import ExportInput, ExportView, TrimInput
 from .db import Clip, ClipGeneration, EditorRevision, Export, Job, Source, Transcript, YouTubeSource
 from .editor import Aspect, Document, Layer, TextBackground, validate_document
 from .library_fonts import get_font
@@ -27,7 +27,7 @@ TITLE_TOP = {"top": .08, "center": (1 - TITLE_HEIGHT) / 2, "bottom": .81}
 
 
 class TitleOverlay(BaseModel):
-    text: Name
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=123)]
     position: Literal["top", "center", "bottom"] = "top"
     background_opacity: int = Field(default=0, ge=0, le=100)
     background_style: TextBackground | None = None

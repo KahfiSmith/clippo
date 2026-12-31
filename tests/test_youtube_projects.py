@@ -216,6 +216,19 @@ def test_title_overlay_draws_two_colored_crying_emoji_and_a_font_fallback(tmp_pa
         assert overlay.getbbox()[2] > colored_columns[-1] + 12
 
 
+@pytest.mark.parametrize("title", ["Clippo", "Clippo 😭😭"])
+def test_full_width_title_background_fits_the_rendered_text(tmp_path, title):
+    layer = Layer(id="title", kind="text", text=title, size=30, background_style="full", background_opacity=60)
+    output = tmp_path / "title.png"
+    graphics_file(output, layer, 720, 140, {})
+    with Image.open(output) as overlay:
+        left, top, right, bottom = overlay.getbbox()
+        assert (left, right) == (0, 720)
+        assert 20 < bottom - top <= 46
+        assert top > 40 and bottom < 100
+        assert overlay.getpixel((0, 70)) == (0, 0, 0, 153)
+
+
 def test_compact_title_renders_tight_background_and_wraps_long_text(tmp_path):
     options = GenerateInput(
         request_id=uuid4(), clips=[{"name": "Title test", "start_ms": 0, "end_ms": 1000}],
@@ -361,8 +374,9 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_text("Title overlay", exact=True).click()
         expect(page.get_by_label("Title position", exact=True)).to_have_value("center")
         expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("full")
+        expect(page.get_by_role("slider", name="Title background opacity (60%)")).to_have_value("60")
+        expect(page.get_by_role("slider", name="Title font size (30px)")).to_have_value("30")
         page.get_by_label("Title text").fill("Podcast highlight")
-        page.get_by_role("button", name="Use center strip").click()
         expect(page.get_by_label("Layout preview")).to_have_count(0)
         expect(page.get_by_role("img", name="Title style preview", exact=True)).to_be_visible()
         expect(page.get_by_role("img", name="Subtitle style preview")).to_be_visible()
@@ -409,7 +423,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
             with Session(engine) as db:
                 saved = db.get(Export, export["id"])
                 job = db.get(Job, export["job"]["id"])
-                assert saved.document["layers"][1]["text"] == "Podcast highlight"
+                assert saved.document["layers"][1]["text"] == "Podcast highlight 😭😭"
                 assert saved.document["layers"][1]["background_style"] == "full"
                 assert job.config["captions"]["font_id"] == "folder-montserrat-bold"
                 assert job.config["captions"]["whisper_model"] == "tiny"
@@ -511,12 +525,12 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         page.get_by_label("Subtitle Location").select_option("top")
         page.get_by_label("Subtitle background opacity", exact=False).fill("40")
         page.get_by_text("Title overlay", exact=True).click()
-        page.get_by_label("Title text").fill("Podcast highlight")
+        page.get_by_label("Title text").fill("Podcast highlight 😭😭")
         page.get_by_role("button", name="Use center strip").click()
         page.get_by_role("combobox", name="Title background", exact=True).select_option("compact")
         page.get_by_role("slider", name="Title font size", exact=False).fill("32")
         expect(page.get_by_role("img", name="Title style preview", exact=True)).to_be_visible()
-        expect(page.get_by_label("Layout preview").get_by_text("Podcast highlight", exact=True)).to_be_visible()
+        expect(page.get_by_label("Layout preview").get_by_text("Podcast highlight 😭😭", exact=True)).to_be_visible()
         expect(page.get_by_label("Layout preview").get_by_text("contohnya", exact=True)).to_be_visible()
         with page.expect_request(lambda req: req.method == "POST" and req.url.endswith(generator)) as sent:
             page.get_by_role("button", name="Generate clips").click()
@@ -533,7 +547,7 @@ def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_v
         assert document["captions"]["y"] == .16
         assert document["captions"]["background_opacity"] == 40
         title = document["layers"][2]
-        assert title["text"] == "Podcast highlight" and title["background_opacity"] == 60
+        assert title["text"] == "Podcast highlight 😭😭" and title["background_opacity"] == 60
         assert title["size"] == 32 and title["background_style"] == "compact"
         assert title["y"] + title["h"] / 2 == .5
 

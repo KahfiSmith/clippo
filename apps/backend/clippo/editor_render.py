@@ -67,10 +67,18 @@ def _compact_title(layer, w, h, resolution):
     return result
 
 
+def _full_title_band(canvas, text, y, size, alpha):
+    if alpha and (ink := text.getbbox()):
+        padding = max(1, round(size * .2))
+        ImageDraw.Draw(canvas).rectangle((0, y + ink[1] - padding, canvas.width - 1, y + ink[3] + padding - 1),
+                                        fill=(0, 0, 0, alpha))
+
+
 def _emoji_title(layer, w, h, resolution):
     compact = layer.background_style == "compact"
+    full_width = layer.background_style == "full"
     alpha = round(layer.background_opacity * 255 / 100)
-    result = Image.new("RGBA", (w, h), (0, 0, 0, 0 if compact else alpha))
+    result = Image.new("RGBA", (w, h), (0, 0, 0, 0 if compact or full_width else alpha))
     size_limit = min(round(layer.size * resolution / 720), h) if compact else min(layer.size, h // 2)
     for size in range(max(8, size_limit), 7, -1):
         font = EmojiTitleFont(size)
@@ -91,6 +99,8 @@ def _emoji_title(layer, w, h, resolution):
             if compact and alpha:
                 ImageDraw.Draw(result).rectangle((x - pad_x, y - pad_y, x + text.width + pad_x, y + text.height + pad_y),
                                                  fill=(0, 0, 0, alpha))
+            elif full_width:
+                _full_title_band(result, text, y, size, alpha)
             result.alpha_composite(text, (x, y))
             break
     return result
@@ -112,10 +122,15 @@ def graphics_file(file, layer, w, h, images, *, resolution=720):
         result = _compact_title(layer, w, h, resolution)
     else:
         alpha = round(layer.background_opacity * 255 / 100)
-        result = Image.new("RGBA", (w, h), (0, 0, 0, alpha))
-        draw = ImageDraw.Draw(result)
+        full_width = layer.background_style == "full"
+        result = Image.new("RGBA", (w, h), (0, 0, 0, 0 if full_width else alpha))
+        text = Image.new("RGBA", (w, h)) if full_width and alpha else result
         size = max(10, min(layer.size, h // 2, int(w / max(1, len(layer.text)) * 1.55)))
-        draw.text((w // 2, h // 2), layer.text, fill=layer.color, font=ImageFont.load_default(size), anchor="mm")
+        ImageDraw.Draw(text).text((w // 2, h // 2), layer.text, fill=layer.color,
+                                  font=ImageFont.load_default(size), anchor="mm")
+        if text is not result:
+            _full_title_band(result, text, 0, size, alpha)
+            result.alpha_composite(text)
     result.save(file, compress_level=1)
 
 

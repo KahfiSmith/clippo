@@ -82,7 +82,7 @@
   let singleWordIndex = $state(0);
   let subtitlePosition = $state<Position>('bottom');
   let subtitleOpacity = $state(0);
-  let title = $state<Title>({ text: '', position: 'center', background_opacity: 0, background_style: 'full', size: 36 });
+  let title = $state<Title>({ text: '', position: 'center', background_opacity: 60, background_style: 'full', size: 30 });
   let first = $state('');
   let last = $state('');
   let heatmapStatus = $state<Heatmap['status']>();
@@ -115,6 +115,12 @@
   const captionY = $derived(captionEffect === 'animotion' && subtitlePosition === 'bottom'
     ? animotion.y : subtitleY[subtitlePosition]);
   const titleSize = $derived(title.size ?? (title.background_style === 'compact' ? 36 : 48));
+  const titleText = $derived.by(() => {
+    const text = title.text.trim();
+    if (!text) return '';
+    const base = text.replace(/(?:\s*😭\uFE0F?)+$/u, '');
+    return base ? `${base} 😭😭` : '😭😭';
+  });
   const versions = $derived(transcript && !transcripts.some((item) => item.id === transcript.id)
     ? [transcript, ...transcripts] : transcripts);
   const canGenerate = $derived(
@@ -363,7 +369,7 @@
       const clips = selected.map(({ name, start_ms, end_ms }, index) => ({
         name: `${name} ${index + 1}`, start_ms, end_ms
       }));
-      const baseTitle = title.text.trim() ? { ...title, text: title.text.trim() } : null;
+      const baseTitle = titleText ? { ...title, text: titleText } : null;
       const crop: Pick<Generation, 'layout' | 'speaker_fallback'> = tracking ? { layout: trackingMode } : { layout };
       if (tracking && (layout === 'left' || layout === 'right')) crop.speaker_fallback = layout;
       const captionBase = {
@@ -444,11 +450,11 @@
   {#if title.background_style === 'compact'}
     <span class="compact-title-text" style:font-size={fontSize}
       style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>
-      <span class="compact-title-words">{title.text}</span>
+      <span class="compact-title-words">{titleText}</span>
     </span>
   {:else}
     <span class="full-title-text" style:font-size={fontSize}
-      style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>{title.text}</span>
+      style:background-color={`rgb(0 0 0 / ${title.background_opacity}%)`}>{titleText}</span>
   {/if}
 {/snippet}
 
@@ -919,7 +925,7 @@
   }
   .title-demo { display: grid; place-items: center; min-block-size: 3rem; background: var(--field); color: white; }
   .full-title-text {
-    display: grid; place-items: center; inline-size: 100%; block-size: 100%; padding: .2em .4em;
+    display: grid; place-items: center; inline-size: 100%; padding: .2em .4em;
     text-align: center; overflow-wrap: anywhere;
   }
   .sample { transform: translateY(-50%); padding: .12rem .15rem; }

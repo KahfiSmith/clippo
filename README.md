@@ -24,7 +24,7 @@ Both commands run directly on your machine and start the API on port 8765 and th
 
 The title and subtitle style previews update as you edit. The segment player previews the source timing. Automatic captions for a YouTube link transcribe the audio of each downloaded segment.
 
-Type emoji directly into **Title text**. In the rendered MP4, `😭` uses a colored Fluent 3D icon and common emoji such as `🔥` use the bundled Noto Emoji fallback in the title color. Both **Full width** and **Compact strip** support mixed text and emoji. Browser previews use the browser's emoji font.
+Clipper adds `😭😭` to the end of a nonempty title. If the title already ends in crying emoji, Clippo uses two. You can type other emoji directly into **Title text**. In the rendered MP4, `😭` uses a colored Fluent 3D icon and common emoji such as `🔥` use the bundled Noto Emoji fallback in the title color. Both **Full width** and **Compact strip** support mixed text and emoji. Browser previews use the browser's emoji font.
 
 When a rendered YouTube clip has automatic subtitles, choose **Edit subtitles** beside **Download MP4** in the Clipper, project details, or Exports. Select a line to jump to its timestamp, edit the words, and choose **Render again**. Text changes keep the original timing. Use **Edit word timing** for changes to individual start and end times. Clippo renders a new MP4 from the saved segment and transcription. The previous MP4 remains in Exports. If the subtitles are already correct, download the original export directly.
 
@@ -36,7 +36,7 @@ Clear a word's field to omit that word from the export. The other words keep the
 
 1. Import a recording, enter times as seconds or timecodes such as `23:48`, and select **Add moment**. Use **Preview → Play segment** to play just that range before selecting it for export.
 2. Set the ratio and crop. **Auto framing** offers **Follow speaker** for mouth movement with audio activity and **Follow person** for visual motion. **Center**, **Left**, and **Right** set the fallback anchor when tracking is on and the fixed crop when it is off. Split layouts keep the gameplay and facecam framing fixed.
-3. Under **Title & subtitles**, open **Title overlay** for position, size, and opacity. New overlays default to **Center** and **Full width**. **Compact strip** fits the text and wraps to two lines. **Use center strip** sets the title in the center with 60% background opacity.
+3. Under **Title & subtitles**, open **Title overlay** for position, size, and opacity. New overlays default to **Center**, **Full width**, **60% background opacity**, and **30 px** text. The full-width background fits the height of the rendered text and emoji. **Compact strip** also fits the text horizontally and wraps to two lines. **Use center strip** sets the title in the center with 60% background opacity.
 4. Choose **Automatic · local Whisper** or a timed transcript under **Subtitle**. Import transcripts in **Transcript tools**. Set **Subtitle Location**, then open **Subtitle styling** for font size, stroke, colors, and background opacity. **Animotion** sets Fredoka Bold, cream text, a dark outline, and terracotta word pops. **Typewriter** reveals letters progressively. **Single Word Pop** shows one horizontally centered word at a time and briefly scales it up at the selected subtitle location. The style and layout previews update as you edit.
 5. Select **Generate clips**, then use **Exports** to review and download the results. Set **Settings → Export folder** to save copies to a local directory.
 
