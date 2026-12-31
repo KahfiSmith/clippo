@@ -26,7 +26,7 @@ Run `./scripts/install-launcher.sh` once from the checkout to install `clippo` i
 
 The title and subtitle style previews update as you edit. The segment player previews the source timing. Automatic captions for a YouTube link transcribe the audio of each downloaded segment.
 
-Clipper adds `😭😭` to the end of a nonempty title. If the title already ends in crying emoji, Clippo uses two. You can type other emoji directly into **Title text**. In the rendered MP4, `😭` uses a bundled glossy icon with blue tears. Common emoji such as `🔥` use the bundled Noto Emoji fallback in the title color. Both **Full width** and **Compact strip** support mixed text and emoji. Browser previews use the browser's emoji font.
+Clipper adds `😭😭` immediately after a nonempty title with no space, as in `Podcast highlight😭😭`. If the title already ends in crying emoji, Clippo uses two. You can type other emoji directly into **Title text**. In the rendered MP4, `😭` uses a bundled glossy icon with blue tears. Common emoji such as `🔥` use the bundled Noto Emoji fallback in the title color. Both **Full width** and **Compact strip** support mixed text and emoji. Browser previews use the browser's emoji font.
 
 When a rendered YouTube clip has automatic subtitles, choose **Edit subtitles** beside **Download MP4** in the Clipper, project details, or Exports. Select a line to jump to its timestamp, edit the words, and choose **Render again**. Text changes keep the original timing. Use **Edit word timing** for changes to individual start and end times. Clippo renders a new MP4 from the saved segment and transcription. The previous MP4 remains in Exports. If the subtitles are already correct, download the original export directly.
 
