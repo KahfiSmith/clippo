@@ -8,8 +8,6 @@ from pathlib import Path
 import regex
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from .library_fonts import FONT_DIR, PUBLIC_SANS_MEDIUM
-
 ASSETS = Path(__file__).with_name("title_assets")
 GRAPHEMES = regex.compile(r"\X")
 EMOJI = regex.compile(r"[\p{Emoji_Presentation}\uFE0F\u20E3]")
@@ -33,11 +31,10 @@ def _crying_face(size: int) -> Image.Image:
 
 
 class TitleFont:
-    def __init__(self, size: int, *, full_width: bool):
+    def __init__(self, size: int):
         self.size = size
         self.icon_pad = max(1, round(size * .05))
-        self.text = (ImageFont.truetype(FONT_DIR / PUBLIC_SANS_MEDIUM, size)
-                     if full_width else ImageFont.load_default(size))
+        self.text = ImageFont.load_default(size)
 
     @cached_property
     def emoji(self) -> ImageFont.FreeTypeFont:

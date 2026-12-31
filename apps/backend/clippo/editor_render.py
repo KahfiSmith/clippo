@@ -81,7 +81,7 @@ def _title_graphic(layer, w, h, resolution):
     result = Image.new("RGBA", (w, h), (0, 0, 0, 0 if compact or full_width else alpha))
     size_limit = min(round(layer.size * resolution / 720), h) if compact else min(layer.size, h // 2)
     for size in range(max(8, size_limit), 7, -1):
-        font = TitleFont(size, full_width=full_width)
+        font = TitleFont(size)
         pad_x = max(1, round(size * .32)) if compact else round(size * .4) if full_width else 0
         pad_y = max(1, round(size * .13)) if compact else 0
         limit = max(1, (int(w * .85) if compact else w) - 2 * pad_x)

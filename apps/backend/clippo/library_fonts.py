@@ -7,7 +7,6 @@ from pathlib import Path
 from .db import LibraryAsset
 
 FONT_DIR = Path(__file__).with_name("fonts")
-PUBLIC_SANS_MEDIUM = "PublicSans-Medium.ttf"
 MAX_LOCAL_FONT_BYTES = 8 * 1024 * 1024
 BUILTIN_FONTS = {
     "builtin-fredoka-bold": (
@@ -23,7 +22,7 @@ BUILTIN_FONTS = {
         "b577e9bc9887284e90aae5ad0699689ce36b5cd96207efbec68f77f8aed88379",
     ),
     "builtin-public-sans-medium": (
-        "Public Sans Medium", PUBLIC_SANS_MEDIUM, 84_576,
+        "Public Sans Medium", "PublicSans-Medium.ttf", 84_576,
         "ca804b5c7569a59f1507c5d3e1aa389c354bf2ae6b864bc537fa7672d28469d6",
     ),
 }
