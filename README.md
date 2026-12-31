@@ -30,6 +30,8 @@ Clipper adds `😭😭` to the end of a nonempty title. If the title already end
 
 When a rendered YouTube clip has automatic subtitles, choose **Edit subtitles** beside **Download MP4** in the Clipper, project details, or Exports. Select a line to jump to its timestamp, edit the words, and choose **Render again**. Text changes keep the original timing. Use **Edit word timing** for changes to individual start and end times. Clippo renders a new MP4 from the saved segment and transcription. The previous MP4 remains in Exports. If the subtitles are already correct, download the original export directly.
 
+Use **Subtitle offset (ms)** when all subtitles are consistently early or late. Positive values show them later and negative values show them earlier. **Render again** applies the offset to a new MP4 from the saved segment.
+
 YouTube exports made before subtitle editing was introduced need to be generated again once with automatic subtitles. Projects retain the downloaded segments used for subtitle editing until permanently deleted.
 
 Clear a word's field to omit that word from the export. The other words keep their timestamps. Type into the field again to show the word.
@@ -48,7 +50,7 @@ Clippo names new projects from the video ID or filename. Open **Projects** to re
 
 ## Optional providers
 
-For automatic subtitles, `./scripts/dev.sh` installs the locked `faster-whisper` extra. Choose a Whisper model (`tiny`, `base`, `small`, `medium`, or `large-v3`) in the Clipper workspace. Faster Whisper auto-detects the language and downloads the selected model into the local Hugging Face cache on first use. To transcribe offline, set `CLIPPO_ASR_MODEL` to a pre-downloaded CTranslate2 model directory containing `model.bin`, `tokenizer.json`, and `config.json`, then select that local model. [Faster Whisper documentation](https://github.com/SYSTRAN/faster-whisper)
+For automatic subtitles, `./scripts/dev.sh` installs the locked `faster-whisper` extra. Choose a Whisper model (`tiny`, `base`, `small`, `medium`, or `large-v3`) in the Clipper workspace. In **Advanced styling → Whisper language**, choose **Bahasa Indonesia** for predominantly Indonesian speech or use **Auto-detect**. Clippo preserves the audio timing of the video when preparing the transcription. Generate clips again to get a fresh transcript for an existing export. Faster Whisper downloads the selected model into the local Hugging Face cache on first use. To transcribe offline, set `CLIPPO_ASR_MODEL` to a pre-downloaded CTranslate2 model directory containing `model.bin`, `tokenizer.json`, and `config.json`, then select that local model. [Faster Whisper documentation](https://github.com/SYSTRAN/faster-whisper)
 
 Follow speaker and Follow person use the YuNet face detector. Clippo caches the model in the storage directory, and `CLIPPO_YUNET_MODEL` can point to a local ONNX file for offline use.
 
