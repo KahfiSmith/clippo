@@ -4,6 +4,7 @@
   import { api, ApiError, errorMessage, request, send, type Job, type Transcript } from './api/client';
   import { formatTimestampInput, parseTimestamp, timecode, youtubeTimestamp } from './format';
   import { animotion, singleWordPop } from './captionPresets';
+  import CancelJobButton from './CancelJobButton.svelte';
   import SegmentPreview from './SegmentPreview.svelte';
 
   type Schema = components['schemas'];
@@ -114,6 +115,8 @@
   let error = $state('');
   let message = $state('');
   let pending = $state<Draft['pending']>();
+  let transcriptionJob = $state<Job>();
+  let stopGeneration = false;
   let previewKey = $state<string>();
   const previewItem = $derived(moments.find((item) => key(item) === previewKey));
   let restored = $state(false);
@@ -359,16 +362,24 @@
     const chosenModel = whisperModel;
     const language = whisperLanguage || null;
     let job = await send<Job>('POST', `/sources/${id}/transcribe`, { model: chosenModel, language });
-    while (active && ['queued', 'running', 'cancel_requested'].includes(job.state)) {
-      message = `Preparing automatic subtitles (${chosenModel}, ${language === 'id' ? 'Indonesian' : 'auto-detect language'})…`;
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      if (!active) return '';
-      job = await request<Job>(`/jobs/${job.id}`);
+    try {
+      while (active && ['queued', 'running', 'cancel_requested'].includes(job.state)) {
+        transcriptionJob = job;
+        message = job.state === 'cancel_requested'
+          ? 'Cancelling automatic subtitles…'
+          : `Preparing automatic subtitles (${chosenModel}, ${language === 'id' ? 'Indonesian' : 'auto-detect language'})…`;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (!active) return null;
+        job = await request<Job>(`/jobs/${job.id}`);
+      }
+      if (stopGeneration || job.state === 'cancelled') return null;
+      if (job.state !== 'succeeded') throw new Error(job.error ?? 'Automatic subtitles did not finish.');
+      if (!job.transcript_id) throw new Error('Restart Clippo to use the updated subtitle transcriber.');
+      transcripts = (await api.transcripts(id)).items;
+      return job.transcript_id;
+    } finally {
+      transcriptionJob = undefined;
     }
-    if (job.state !== 'succeeded') throw new Error(job.error ?? 'Automatic subtitles did not finish.');
-    if (!job.transcript_id) throw new Error('Restart Clippo to use the updated subtitle transcriber.');
-    transcripts = (await api.transcripts(id)).items;
-    return job.transcript_id;
   }
 
   async function copyTimestamp(item: Range) {
@@ -386,6 +397,7 @@
   function generate() {
     if (!canGenerate || !sourceId) return;
     const id = sourceId;
+    stopGeneration = false;
     void perform('generate', async () => {
       const clips = selected.map(({ name, start_ms, end_ms }, index) => ({
         name: `${name} ${index + 1}`, start_ms, end_ms
@@ -420,6 +432,10 @@
       }
       const transcriptId = captionMode === 'off' ? '' : await captionTranscript(id, captionMode);
       if (!active) return;
+      if (stopGeneration || transcriptId === null) {
+        message = 'Generation cancelled.';
+        return;
+      }
       const values: Generation = {
         clips, ...crop, aspect,
         title_overlay: baseTitle,
@@ -877,9 +893,14 @@
     </section>
   {/if}
   <div class="action-bar" role="group" aria-label="Generation controls">
-    <button type="button" class="button primary" onclick={generate} disabled={!canGenerate}>
-      {busy === 'generate' ? 'Preparing clips…' : 'Generate clips'}
-    </button>
+    <div class="actions">
+      <button type="button" class="button primary" onclick={generate} disabled={!canGenerate}>
+        {busy === 'generate' ? 'Preparing clips…' : 'Generate clips'}
+      </button>
+      {#if transcriptionJob}
+        <CancelJobButton job={transcriptionJob} label="Cancel generation" onRequest={() => { stopGeneration = true; }} />
+      {/if}
+    </div>
     <p class="field-help action-help">
       {#if youtubeClipMode}
         {#if selected.length}

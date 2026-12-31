@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { api, errorMessage, request, send, type ProjectDetail } from './api/client';
   import { jobLabel, timecode } from './format';
+  import CancelJobButton from './CancelJobButton.svelte';
   import EditSubtitlesLink from './EditSubtitlesLink.svelte';
   import ExportPreview from './ExportPreview.svelte';
   import JobProgress from './JobProgress.svelte';
@@ -196,7 +197,7 @@
         <div class="section-header output">
           <div>
             <strong>{item.name}</strong>
-            <small>{item.job.error ?? jobLabel(item.job)}</small>
+            <small aria-live="polite">{item.job.error ?? jobLabel(item.job)}</small>
             <JobProgress job={item.job} label="Render progress" />
           </div>
           {#if item.asset_id}
@@ -207,6 +208,8 @@
               {/if}
               <a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>
             </div>
+          {:else if pendingStates.includes(item.job.state)}
+            <CancelJobButton job={item.job} label={`Cancel ${item.name}`} onChanged={refresh} />
           {/if}
         </div>
         {#if item.asset_id}

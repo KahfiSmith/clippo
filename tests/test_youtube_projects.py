@@ -19,6 +19,7 @@ from clippo.editor import Layer
 from clippo.editor_render import graphics_file
 from clippo.providers import asr_available
 from clippo.title_text import TitleFont
+from clippo.worker import claim_job, work_once
 from clippo.youtube_generator import GenerateInput, document_for
 from clippo.youtube_heatmap import heatmap_moments, video_metadata
 
@@ -478,7 +479,64 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
                 assert job.config["captions"]["effect"] == "single-word-pop"
         finally:
             engine.dispose()
+        outputs = page.get_by_role("region", name="Exports", exact=True)
+        cancel_button = outputs.get_by_role("button", name=f"Cancel {export['name']}", exact=True)
+        job_path = f"/api/v1/jobs/{export['job']['id']}"
+        with page.expect_response(lambda reply: reply.url.endswith(f"{job_path}/cancel")) as cancelled:
+            cancel_button.click()
+        assert cancelled.value.json()["state"] == "cancelled"
+        expect(outputs.get_by_text("Cancelled", exact=True)).to_be_visible()
+        expect(cancel_button).to_have_count(0)
+        expect(outputs.get_by_role("link", name="Download MP4")).to_have_count(0)
         browser.close()
+
+
+def test_clipper_cancels_generation_during_local_transcription(settings, tmp_path):
+    chrome = os.getenv("CLIPPO_TEST_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome or not (settings.web_root / "200.html").is_file():
+        pytest.skip("Build the web app and install Chrome to run the packaged workflow.")
+    if not asr_available():
+        pytest.skip("Install the ASR extra to exercise automatic subtitles.")
+
+    source = tmp_path / "local-with-audio.mp4"
+    ffmpeg("-f", "lavfi", "-i", "color=black:s=320x240:r=30", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
+           "-t", "3", "-c:v", "libx264", "-c:a", "aac", str(source))
+    with packaged_app(tmp_path, get_port(), with_worker=False) as url, httpx.Client(base_url=url) as client, sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=chrome)
+        page = browser.new_page()
+        page.goto(url)
+        page.get_by_role("button", name="Local MP4").click()
+        page.get_by_label("Video file").set_input_files(source)
+        with page.expect_response(lambda reply: "/sources/upload?" in reply.url) as imported:
+            page.get_by_role("button", name="Import video").click()
+        assert imported.value.status == 202
+        engine = open_engine(settings)
+        try:
+            assert work_once(engine, settings)
+            expect(page.get_by_role("link", name="Project details")).to_be_visible()
+            expect(page.get_by_role("switch", name="Subtitles", exact=True)).to_be_checked()
+            page.get_by_label("Start time").fill("0")
+            page.get_by_label("End time").fill("2")
+            page.get_by_role("button", name="Add moment").click()
+            generate = page.get_by_role("button", name="Generate clips", exact=True)
+            with page.expect_response(lambda reply: reply.url.endswith("/transcribe")) as transcribing:
+                generate.click()
+            job_id = transcribing.value.json()["id"]
+            assert claim_job(engine).job_id == job_id
+
+            with page.expect_response(lambda reply: reply.url.endswith(f"/jobs/{job_id}/cancel")) as cancelled:
+                page.get_by_role("button", name="Cancel generation", exact=True).click()
+            assert cancelled.value.json()["state"] == "cancel_requested"
+            expect(page.get_by_text("Cancelling automatic subtitles…", exact=True)).to_be_visible()
+            with Session(engine) as db, db.begin():
+                db.get(Job, job_id).lease_until = 0
+            assert not work_once(engine, settings)
+            expect(page.get_by_text("Generation cancelled.", exact=True)).to_be_visible()
+            expect(generate).to_be_enabled()
+            assert client.get("/api/v1/exports").json() == []
+        finally:
+            engine.dispose()
+            browser.close()
 
 
 def test_browser_selects_a_moment_and_generates_local_export(settings, fixture_video, tmp_path):

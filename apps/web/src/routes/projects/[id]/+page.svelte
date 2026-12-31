@@ -5,6 +5,7 @@
   import { jobLabel, timecode } from '#lib/format.ts';
   import JobProgress from '#lib/JobProgress.svelte';
   import BatchPanel from '#lib/BatchPanel.svelte';
+  import CancelJobButton from '#lib/CancelJobButton.svelte';
   import CandidatePanel from '#lib/CandidatePanel.svelte';
   import EditSubtitlesLink from '#lib/EditSubtitlesLink.svelte';
   import TranscriptPanel from '#lib/TranscriptPanel.svelte';
@@ -40,9 +41,10 @@
   );
   const dirty = $derived(!selected || selected.name !== name.trim() ||
     selected.start_ms !== startMs || selected.end_ms !== endMs);
+  const pendingStates = ['queued', 'running', 'cancel_requested'];
   const hasPending = $derived(
-    ['queued', 'running', 'cancel_requested'].includes(project?.source?.job?.state ?? '') ||
-    !!project?.exports.some((item) => ['queued', 'running', 'cancel_requested'].includes(item.job.state))
+    pendingStates.includes(project?.source?.job?.state ?? '') ||
+    !!project?.exports.some((item) => pendingStates.includes(item.job.state))
   );
 
   async function refresh() {
@@ -329,6 +331,8 @@
                   <EditSubtitlesLink {item} />
                   <a class="button compact" href={api.asset(item.asset_id, true)} download>Download MP4</a>
                 </div>
+              {:else if pendingStates.includes(item.job.state)}
+                <CancelJobButton job={item.job} label={`Cancel ${item.name}`} onChanged={refresh} />
               {/if}
             </li>
           {/each}
