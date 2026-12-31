@@ -18,6 +18,7 @@ from .library_fonts import BUILTIN_FONTS, get_font, library_path, local_fonts
 
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 WordKey = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,5}\.[0-9]{1,5}$")]
+CaptionOffsetMs = Annotated[int, Field(ge=-60_000, le=60_000)]
 Effect = Literal[
     "static", "word-highlight", "word-pop", "word-reveal", "highlight-box", "animotion", "typewriter",
     "single-word-pop",
@@ -52,7 +53,7 @@ class CaptionStyle(BaseModel):
     background_opacity: int = Field(default=0, ge=0, le=100)
     y: float = Field(default=.78, ge=.12, le=.88)
     max_words: int = Field(default=5, ge=2, le=8)
-    offset_ms: int = Field(default=0, ge=-60_000, le=60_000)
+    offset_ms: CaptionOffsetMs = 0
     overrides: dict[WordKey, WordEdit] = Field(default_factory=dict, max_length=1000)
 
 

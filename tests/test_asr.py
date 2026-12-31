@@ -4,19 +4,26 @@ import io
 import json
 import sys
 import types
+import wave
+from array import array
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from clippo import asr_engine, providers
 from clippo.api import create_app
+from clippo.captions import CaptionStyle, Painter, Word, atlas
 from clippo.db import Asset, Job, Project, Source, Transcript, open_engine
+from clippo.editor import default_document
+from clippo.editor_render import render
 from clippo.storage import Settings
 from clippo.worker import claim_job, require_lease, update_lease
+from test_m1 import ffmpeg
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -97,12 +104,19 @@ def test_transcribe_validates_model_and_deduplicates_per_model(tmp_path, monkeyp
     monkeypatch.setattr(providers, "faster_whisper_available", lambda: True)
     source_id = _make_ready_source(engine, settings)
 
+    with Session(engine) as db, db.begin():
+        old_job = Job(source_id=source_id, kind="transcribe", state="succeeded", config={"model": "small"})
+        db.add(old_job)
+        db.flush()
+        old_id = old_job.id
+
     bad = client.post(f"/api/v1/sources/{source_id}/transcribe", json={"model": "../escape"}, headers=headers)
     assert bad.status_code == 422
     assert bad.json()["code"] == "invalid_model"
 
     default_job = client.post(f"/api/v1/sources/{source_id}/transcribe", json={}, headers=headers)
     assert default_job.status_code == 202
+    assert default_job.json()["id"] != old_id
     same_job = client.post(f"/api/v1/sources/{source_id}/transcribe", json={"model": "small"}, headers=headers)
     assert same_job.status_code == 202
     assert same_job.json()["id"] == default_job.json()["id"]
@@ -110,10 +124,13 @@ def test_transcribe_validates_model_and_deduplicates_per_model(tmp_path, monkeyp
     tiny_job = client.post(f"/api/v1/sources/{source_id}/transcribe", json={"model": "tiny"}, headers=headers)
     assert tiny_job.status_code == 202
     assert tiny_job.json()["id"] != default_job.json()["id"]
+    indonesian = client.post(f"/api/v1/sources/{source_id}/transcribe", json={"language": "id"}, headers=headers)
+    assert indonesian.status_code == 202 and indonesian.json()["id"] != default_job.json()["id"]
 
     with Session(engine) as db:
-        assert db.get(Job, default_job.json()["id"]).config == {"model": "small"}
-        assert db.get(Job, tiny_job.json()["id"]).config == {"model": "tiny"}
+        assert db.get(Job, default_job.json()["id"]).config == {"model": "small", "language": None, "asr_profile": asr_engine.ASR_PROFILE}
+        assert db.get(Job, tiny_job.json()["id"]).config["model"] == "tiny"
+        assert db.get(Job, indonesian.json()["id"]).config["language"] == "id"
 
 
 def test_process_transcription_uses_selected_model_and_local_override(tmp_path, monkeypatch):
@@ -136,10 +153,11 @@ def test_process_transcription_uses_selected_model_and_local_override(tmp_path, 
 
     monkeypatch.setattr(providers, "run_media", fake_run_media)
 
-    client.post(f"/api/v1/sources/{source_id}/transcribe", json={"model": "tiny"}, headers=headers)
+    response = client.post(f"/api/v1/sources/{source_id}/transcribe", json={"model": "tiny", "language": "id"}, headers=headers)
     claim = claim_job(engine)
     providers.process_transcription(engine, settings, claim, update_lease, require_lease)
-    assert calls[0][0][-2] == "tiny"
+    assert calls[0][0][-4] == "tiny"
+    assert calls[0][0][-2:] == ["--language", "id"]
     assert calls[0][1] >= 900
 
     local = _make_local_model(tmp_path, "local-tiny")
@@ -151,8 +169,9 @@ def test_process_transcription_uses_selected_model_and_local_override(tmp_path, 
     assert calls[1][1] >= 300
 
     with Session(engine) as db:
-        names = [row.name for row in db.query(Transcript).order_by(Transcript.version).all()]
-    assert names == ["Whisper (tiny)", "Offline transcription"]
+        transcripts = db.query(Transcript).order_by(Transcript.version).all()
+        assert [row.name for row in transcripts] == ["Whisper (tiny) · Indonesian", "Offline transcription"]
+        assert client.get(f"/api/v1/jobs/{response.json()['id']}").json()["transcript_id"] == transcripts[0].id
 
 
 def test_asr_engine_auto_detect_and_clean_stdout(tmp_path, monkeypatch):
@@ -214,11 +233,41 @@ def test_asr_engine_auto_detect_and_clean_stdout(tmp_path, monkeypatch):
     local = _make_local_model(tmp_path, "offline-model")
     buffer_local = io.BytesIO()
     monkeypatch.setattr(sys, "stdout", types.SimpleNamespace(buffer=buffer_local, write=lambda s: None, flush=lambda: None))
-    monkeypatch.setattr(sys, "argv", ["clippo.asr_engine", "input.mp4", str(local), "1000"])
+    monkeypatch.setattr(sys, "argv", ["clippo.asr_engine", "input.mp4", str(local), "1000", "--language", "id"])
     asr_engine.main()
     assert recorded["init"] == (str(local), "cpu", "int8", True)
+    assert recorded["transcribe_kwargs"]["language"] == "id"
     assert asr_engine.os.environ["HF_HUB_OFFLINE"] == "1"
     assert asr_engine.os.environ["TRANSFORMERS_OFFLINE"] == "1"
+
+
+def test_asr_audio_and_burned_subtitles_share_the_export_timeline(tmp_path):
+    source, exported = tmp_path / "delayed.mp4", tmp_path / "exported.mp4"
+    wav = tmp_path / "audio.wav"
+    ffmpeg("-f", "lavfi", "-i", "color=black:s=320x240:r=30:d=2", "-itsoffset", "0.45",
+           "-f", "lavfi", "-i", "sine=frequency=700:duration=1", "-map", "0:v", "-map", "1:a",
+           "-c:v", "libx264", "-c:a", "aac", str(source))
+
+    def first_sound(path):
+        asr_engine.extract_audio(str(path), wav, 0, 2000)
+        with wave.open(str(wav), "rb") as audio:
+            samples = array("h", audio.readframes(audio.getnframes()))
+            return round(next(i for i, value in enumerate(samples) if abs(value) > 1000) * 1000 / audio.getframerate())
+
+    onset = first_sound(source)
+    assert 425 < onset < 475
+
+    def captions(directory, width, height):
+        painter = Painter([Word("Halo", onset, onset + 300)],
+                          CaptionStyle(transcript_id="test", effect="single-word-pop"), width, height)
+        return atlas(painter, 2000, directory, lambda: None)
+
+    render(source, exported, lambda: None, 0, 2000, default_document().model_dump(), {}, captions)
+    assert abs(first_sound(exported) - onset) < 34
+    for seconds, visible in (("0.40", False), ("0.50", True), ("0.85", False)):
+        frame = ffmpeg("-ss", seconds, "-i", str(exported), "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-")
+        with Image.open(io.BytesIO(frame)) as image:
+            assert (image.convert("L").getextrema()[1] > 100) is visible
 
 
 def test_migration_0011_to_0012_roundtrip(tmp_path, monkeypatch):

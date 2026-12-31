@@ -172,7 +172,7 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
 
     def fake_run_media(args, heartbeat, timeout):
         assert "clippo.asr_engine" in args
-        assert args[-2] == "tiny"
+        assert args[-4] == "tiny" and args[-2:] == ["--language", "id"]
         return json.dumps({
             "schema_version": 1,
             "segments": [{
@@ -193,7 +193,7 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
         "aspect": "9:16",
         "title_overlay": {"text": "A short title", "position": "center", "background_style": "compact", "size": 32},
         "captions": {
-            "whisper_model": "tiny", "effect": "animotion", "font_id": "builtin-fredoka-bold",
+            "whisper_model": "tiny", "language": "id", "effect": "animotion", "font_id": "builtin-fredoka-bold",
             "fill": "#FFF9ED", "active": "#FF704D", "stroke": "#1E1B18", "stroke_width": 6,
         },
     })
@@ -227,7 +227,7 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
     assert subtitles["revision"] == 1 and subtitles["edits"] == {}
     assert subtitles["cues"][0]["words"] == [{"text": "hello", "start_ms": 200, "end_ms": 1400}]
     edit = {"text": "corrected", "start_ms": 200, "end_ms": 1400}
-    payload = {"expected_revision": 1, "edits": {"0.0": edit}}
+    payload = {"expected_revision": 1, "edits": {"0.0": edit}, "offset_ms": -300}
     bad = client.post(route, headers=auth, json={**payload, "edits": {"0.1": edit}})
     assert bad.status_code == 422
     correction = client.post(route, headers=auth, json=payload)
@@ -253,12 +253,20 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
     monkeypatch.setattr(youtube_clip, "run_media", unexpected)
     monkeypatch.setattr(youtube_clip, "Painter", record_words)
     youtube_clip.process_youtube_clip(engine, settings, claim_job(engine), update_lease, require_lease)
-    assert painted == [("corrected", 200, 1400)]
+    assert painted == [("corrected", 0, 1100)]
     output = client.get(f"/api/v1/exports/{revised['id']}").json()
     assert output["job"]["state"] == "succeeded" and output["asset_id"] != export["asset_id"]
-    assert client.get(f"/api/v1/exports/{revised['id']}/subtitles").json()["edits"]["0.0"]["text"] == "corrected"
+    revised_route = f"/api/v1/exports/{revised['id']}/subtitles"
+    saved = client.get(revised_route).json()
+    assert saved["edits"]["0.0"]["text"] == "corrected" and saved["offset_ms"] == -300
     assert client.get(route).json()["edits"] == {}
     assert list((settings.root / "segments").iterdir()) == [segment]
+
+    offset_only = client.post(revised_route, headers=auth, json={"expected_revision": 2, "edits": saved["edits"], "offset_ms": 100})
+    assert offset_only.status_code == 202 and offset_only.json()["revision"] == 3
+    painted.clear()
+    youtube_clip.process_youtube_clip(engine, settings, claim_job(engine), update_lease, require_lease)
+    assert painted == [("corrected", 300, 1500)]
 
     # Generate with new settings in a new project using the retained clean segment.
     settings.media_path("exports", export["asset_id"]).unlink()
@@ -269,7 +277,7 @@ def test_process_youtube_clip_downloads_transcribes_and_publishes_mp4(tmp_path, 
     regenerated = client.post(f"/api/v1/sources/{new_source}/youtube/clips", headers=auth, json={
         "request_id": str(uuid4()),
         "clips": [{"name": "Reused clip", "start_ms": 1000, "end_ms": 4000}],
-        "aspect": "1:1", "captions": {"whisper_model": "tiny", "effect": "single-word-pop"},
+        "aspect": "1:1", "captions": {"whisper_model": "tiny", "language": "id", "effect": "single-word-pop"},
     })
     assert regenerated.status_code == 202, regenerated.text
     youtube_clip.process_youtube_clip(engine, settings, claim_job(engine), update_lease, require_lease)

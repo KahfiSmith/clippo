@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from .captions import CaptionStyle, Effect as CaptionEffect, HexColor
+from .asr_engine import AsrLanguage
+from .captions import CaptionOffsetMs, CaptionStyle, Effect as CaptionEffect, HexColor
 from .contracts import ExportInput, ExportView, TrimInput
 from .db import Clip, ClipGeneration, EditorRevision, Export, Job, Source, Transcript, YouTubeSource
 from .editor import Aspect, Document, Layer, TextBackground, validate_document
@@ -47,6 +48,7 @@ class GenerateInput(BaseModel):
 class YouTubeCaptionOptions(BaseModel):
     transcript_id: str | None = None
     whisper_model: str | None = Field(default=None, max_length=120)
+    language: AsrLanguage | None = None
     font_id: str | None = None
     effect: CaptionEffect = "static"
     fill: HexColor = "#FFFFFF"
@@ -57,7 +59,7 @@ class YouTubeCaptionOptions(BaseModel):
     background_opacity: int = Field(default=0, ge=0, le=100)
     y: float = Field(default=.78, ge=.12, le=.88)
     max_words: int = Field(default=5, ge=2, le=8)
-    offset_ms: int = Field(default=0, ge=-60_000, le=60_000)
+    offset_ms: CaptionOffsetMs = 0
 
 
 class YouTubeClipInput(BaseModel):

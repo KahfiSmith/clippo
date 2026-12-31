@@ -5,7 +5,6 @@ import importlib.util
 import json
 import os
 import re
-import sys
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -16,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from .asr_engine import ASR_PROFILE, AsrLanguage, asr_command
 from .contracts import JobView
 from .db import Asset, Job, Source
 from .media import MediaError, run_media
@@ -36,6 +36,7 @@ class AsrStatusView(BaseModel):
 
 class TranscribeInput(BaseModel):
     model: str | None = Field(default=None, max_length=120)
+    language: AsrLanguage | None = None
 
 
 class ReferenceInput(BaseModel):
@@ -162,15 +163,14 @@ def register(api, engine):
             candidates = db.scalars(select(Job).filter_by(source_id=id, kind="transcribe")
                                     .where(Job.state.in_(("queued", "running", "succeeded")))
                                     .order_by(Job.created_at.desc()))
-            local = model_directory()
-            fallback = local.name if local is not None else DEFAULT_WHISPER_MODEL
+            config = {"model": model_name, "language": values.language, "asr_profile": ASR_PROFILE}
             previous = next(
-                (job for job in candidates if ((job.config or {}).get("model") or fallback) == model_name),
+                (job for job in candidates if all((job.config or {}).get(key) == value for key, value in config.items())),
                 None,
             )
             if previous:
                 return JobView.model_validate(previous)
-            job = Job(source_id=id, kind="transcribe", config={"model": model_name})
+            job = Job(source_id=id, kind="transcribe", config=config)
             db.add(job)
             db.flush()
             return JobView.model_validate(job)
@@ -182,7 +182,8 @@ def process_transcription(engine, settings, claim, update_lease, require_lease):
     with Session(engine) as db:
         source = db.get(Source, claim.source_id)
         job = db.get(Job, claim.job_id)
-        requested = (job.config or {}).get("model") if job else None
+        config = (job.config or {}) if job else {}
+        requested, language = config.get("model"), config.get("language")
         digest = db.get(Asset, source.original_id).sha256
         duration = source.metadata_json["duration_ms"]
     try:
@@ -199,7 +200,7 @@ def process_transcription(engine, settings, claim, update_lease, require_lease):
 
     try:
         result = run_media(
-            [sys.executable, "-m", "clippo.asr_engine", str(path), target, str(duration)],
+            asr_command(path, target, duration, language),
             heartbeat, max(min_timeout, min(21_600, duration // 1000 * 15)),
         )
         parsed = parse_transcript(result, "json", duration)
@@ -210,11 +211,15 @@ def process_transcription(engine, settings, claim, update_lease, require_lease):
                       tuple(Word(word.text, word.start_ms, word.end_ms, "estimated") for word in cue.words))
               for cue in parsed.segments), parsed.word_count, parsed.word_count, parsed.has_overlaps
     )
-    identity = hashlib.sha256(f"offline-asr-v1:{digest}:{model_name}".encode()).hexdigest()
+    identity = hashlib.sha256(f"{ASR_PROFILE}:{digest}:{model_name}:{language or 'auto'}".encode()).hexdigest()
     label = "Offline transcription" if directory is not None else f"Whisper ({model_name})"
+    if language == "id":
+        label += " · Indonesian"
     with Session(engine) as db, db.begin():
         db.execute(text("BEGIN IMMEDIATE"))
         job = require_lease(db, claim)
-        save_version(db, claim.source_id, label, "json", identity, "", estimated)
+        transcript, _ = save_version(db, claim.source_id, label, "json", identity, language or "", estimated)
+        job.config = {**config, "model": model_name, "language": language, "asr_profile": ASR_PROFILE,
+                      "transcript_id": transcript.id}
         job.state, job.stage = "succeeded", "ready"
         job.lease_token = job.lease_until = None
