@@ -227,7 +227,7 @@ def test_full_width_title_background_fits_the_rendered_text(tmp_path, title):
         left, top, right, bottom = overlay.getbbox()
         _, text_top, _, text_bottom = text.getbbox()
         assert (left, right) == (0, 720)
-        assert (text_top - top, bottom - text_bottom) == (5, 5)
+        assert (text_top - top, bottom - text_bottom) == (8, 8)
         assert top > 40 and bottom < 100
         assert overlay.getpixel((0, 70)) == (0, 0, 0, 153)
 
@@ -389,7 +389,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_label("Stroke width (px)").fill("4")
         subtitle_position.get_by_text("Top", exact=True).click()
         expect(page.get_by_role("group", name="Title position", exact=True).get_by_role("radio", name="Center")).to_be_checked()
-        expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("compact")
+        expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("full")
         expect(page.get_by_role("slider", name="Title background opacity (60%)")).to_have_value("60")
         expect(page.get_by_role("slider", name="Title font size (30px)")).to_have_value("30")
         page.get_by_label("Title text").fill("Podcast highlight")
@@ -440,7 +440,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
                 saved = db.get(Export, export["id"])
                 job = db.get(Job, export["job"]["id"])
                 assert saved.document["layers"][1]["text"] == "Podcast highlight 😭😭"
-                assert saved.document["layers"][1]["background_style"] == "compact"
+                assert saved.document["layers"][1]["background_style"] == "full"
                 assert job.config["captions"]["font_id"] == "folder-montserrat-bold"
                 assert job.config["captions"]["whisper_model"] == "tiny"
                 assert job.config["captions"]["effect"] == "single-word-pop"

@@ -69,7 +69,7 @@ def _compact_title(layer, w, h, resolution):
 
 def _full_title_band(canvas, text, y, size, alpha):
     if alpha and (ink := text.getbbox()):
-        padding = max(1, round(size / 6))
+        padding = max(1, round(size * .26))
         ImageDraw.Draw(canvas).rectangle((0, y + ink[1] - padding, canvas.width - 1, y + ink[3] + padding - 1),
                                         fill=(0, 0, 0, alpha))
 
@@ -82,9 +82,9 @@ def _emoji_title(layer, w, h, resolution):
     size_limit = min(round(layer.size * resolution / 720), h) if compact else min(layer.size, h // 2)
     for size in range(max(8, size_limit), 7, -1):
         font = EmojiTitleFont(size)
-        pad_x = max(1, round(size * .32)) if compact else 0
+        pad_x = max(1, round(size * .32)) if compact else round(size * .4) if full_width else 0
         pad_y = max(1, round(size * .13)) if compact else 0
-        limit = max(1, int(w * .85) - 2 * pad_x) if compact else w
+        limit = max(1, (int(w * .85) if compact else w) - 2 * pad_x)
         lines = _wrap_title(layer.text, font, limit) if compact else [layer.text]
         if size == 8 and (len(lines) > 2 or any(font.getlength(line) > limit for line in lines)):
             clusters = GRAPHEMES.findall(" ".join(layer.text.split()))
@@ -125,7 +125,8 @@ def graphics_file(file, layer, w, h, images, *, resolution=720):
         full_width = layer.background_style == "full"
         result = Image.new("RGBA", (w, h), (0, 0, 0, 0 if full_width else alpha))
         text = Image.new("RGBA", (w, h)) if full_width and alpha else result
-        size = max(10, min(layer.size, h // 2, int(w / max(1, len(layer.text)) * 1.55)))
+        width = max(1, w - 2 * round(layer.size * .4)) if full_width else w
+        size = max(10, min(layer.size, h // 2, int(width / max(1, len(layer.text)) * 1.55)))
         ImageDraw.Draw(text).text((w // 2, h // 2), layer.text, fill=layer.color,
                                   font=ImageFont.load_default(size), anchor="mm")
         if text is not result:
