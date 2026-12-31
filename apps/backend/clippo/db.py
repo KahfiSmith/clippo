@@ -111,6 +111,10 @@ class Job(Base):
     config: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[str] = mapped_column(default=timestamp)
 
+    @property
+    def transcript_id(self) -> str | None:
+        return (self.config or {}).get("transcript_id") if self.kind == "transcribe" else None
+
 
 class Export(Base):
     __tablename__ = "exports"

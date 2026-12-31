@@ -7,7 +7,6 @@ import re
 import shutil
 import signal
 import subprocess
-import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,6 +14,7 @@ from tempfile import TemporaryDirectory
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from .asr_engine import asr_command
 from .captions import CaptionStyle, Painter, atlas, project_words
 from .db import Asset, Clip, Export, Job, Source, YouTubeClipMedia, YouTubeSource, new_id
 from .editor_render import render
@@ -291,7 +291,7 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
                     offset_ms=caption_options.get("offset_ms", 0),
                 )
                 if cached is not None:
-                    words = timed_words(cached.cues, config["subtitle_edits"])
+                    words = timed_words(cached.cues, config["subtitle_edits"], actual_duration_ms, style.offset_ms)
                 elif transcript_id:
                     with Session(engine) as db:
                         words = project_words(db, style, claim.source_id, start_ms, start_ms + actual_duration_ms)
@@ -307,14 +307,14 @@ def process_youtube_clip(engine, settings, claim, update_lease, require_lease) -
                     update_lease(engine, claim, stage="transcribing", progress_percent=30)
                     try:
                         raw = run_media(
-                            [sys.executable, "-m", "clippo.asr_engine", str(downloaded), target, str(actual_duration_ms)],
+                            asr_command(downloaded, target, actual_duration_ms, caption_options.get("language")),
                             heartbeat, max(min_timeout, min(21_600, actual_duration_ms // 1000 * 15)),
                         )
                         if json.loads(raw) != {"schema_version": 1, "segments": []}:
                             cues = caption_cues(parse_transcript(raw, "json", actual_duration_ms))
                     except (MediaError, ValueError) as exc:
                         raise MediaError("Local speech recognition failed or found no usable speech.") from exc
-                    words = timed_words(cues, {})
+                    words = timed_words(cues, {}, actual_duration_ms, style.offset_ms)
 
                 if words:
                     def track(directory, width, height):

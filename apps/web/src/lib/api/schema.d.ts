@@ -1330,6 +1330,8 @@ export interface components {
             error: string | null;
             /** Progress Percent */
             progress_percent?: number | null;
+            /** Transcript Id */
+            transcript_id?: string | null;
         };
         /** JsonSegment */
         JsonSegment: {
@@ -1650,6 +1652,8 @@ export interface components {
             edits: {
                 [key: string]: components["schemas"]["WordEdit"];
             };
+            /** Offset Ms */
+            offset_ms?: number | null;
         };
         /** TemplateInput */
         TemplateInput: {
@@ -1696,6 +1700,8 @@ export interface components {
         TranscribeInput: {
             /** Model */
             model?: string | null;
+            /** Language */
+            language?: "id" | null;
         };
         /** TranscriptPage */
         TranscriptPage: {
@@ -1851,6 +1857,8 @@ export interface components {
             transcript_id?: string | null;
             /** Whisper Model */
             whisper_model?: string | null;
+            /** Language */
+            language?: "id" | null;
             /** Font Id */
             font_id?: string | null;
             /**
@@ -1952,6 +1960,11 @@ export interface components {
             edits: {
                 [key: string]: components["schemas"]["WordEdit"];
             };
+            /**
+             * Offset Ms
+             * @default 0
+             */
+            offset_ms: number;
         };
     };
     responses: never;

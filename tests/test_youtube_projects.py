@@ -378,6 +378,8 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_text("Advanced styling", exact=True).click()
         expect(page.get_by_label("Subtitle source", exact=True)).to_have_value("auto")
         expect(page.get_by_label("Model (Whisper)")).to_have_value("medium")
+        expect(page.get_by_label("Whisper language")).to_have_value("")
+        page.get_by_label("Whisper language").select_option("id")
         expect(page.get_by_label("Font Subtitle")).to_have_value("builtin-nunito-black")
         page.get_by_label("Model (Whisper)").select_option("tiny")
         expect(page.get_by_label("Stroke width (px)")).to_have_value("5")
@@ -425,6 +427,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         payload = result.request.post_data_json
         assert [(clip["start_ms"], clip["end_ms"]) for clip in payload["clips"]] == [(720_000, 765_000)]
         assert payload["captions"]["whisper_model"] == "tiny"
+        assert payload["captions"]["language"] == "id"
         assert payload["captions"]["font_id"] == "folder-montserrat-bold"
         assert payload["captions"]["effect"] == "single-word-pop"
         assert payload["captions"]["stroke_width"] == 4
@@ -676,17 +679,19 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
         pytest.skip("Build the web app and install Chrome to run the packaged workflow.")
 
     job = {"id": "youtube-job", "state": "succeeded", "stage": "ready", "error": None}
-    exported = {"id": "youtube-export", "clip_id": "youtube-clip", "name": "YouTube moment", "revision": 1,
+    export_id = str(uuid4())
+    exported = {"id": export_id, "clip_id": "youtube-clip", "name": "YouTube moment", "revision": 1,
                 "asset_id": "youtube-asset", "subtitles_editable": True, "job": job}
     cues = [
         {"start_ms": 200, "end_ms": 600, "words": [{"text": "Hi", "start_ms": 200, "end_ms": 600}]},
         {"start_ms": 800, "end_ms": 1400, "words": [{"text": "resiko", "start_ms": 800, "end_ms": 1400}]},
     ]
-    subtitle_route = "**/api/v1/exports/youtube-export/subtitles"
+    editor_url = f"/exports/{export_id}/subtitles"
+    subtitle_route = f"**/api/v1{editor_url}"
 
     def subtitles(route):
         if route.request.method == "GET":
-            route.fulfill(json={"revision": 1, "duration_ms": 4000, "cues": cues, "edits": {}})
+            route.fulfill(json={"revision": 1, "duration_ms": 4000, "cues": cues, "edits": {}, "offset_ms": 0})
         else:
             route.fulfill(status=202, json={**exported, "revision": 2})
 
@@ -706,7 +711,7 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
             json={"status": "no_markers", "moments": []},
         ))
         page.route("**/api/v1/exports", lambda route: route.fulfill(json=[exported]))
-        page.route("**/api/v1/exports/youtube-export", lambda route: route.fulfill(json=exported))
+        page.route(f"**/api/v1/exports/{export_id}", lambda route: route.fulfill(json=exported))
         page.route("**/api/v1/assets/youtube-asset/content", lambda route: route.fulfill(
             path=fixture_video[0], content_type="video/mp4",
         ))
@@ -717,7 +722,12 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
         edit_link = page.get_by_role("region", name="Exports").get_by_role("link", name="Edit subtitles")
         expect(edit_link).to_have_count(1)
         edit_link.click()
+        expect(page).to_have_url(f"{url}{editor_url}")
+        page.reload()
         expect(page.get_by_role("button", name="Render again")).to_be_disabled()
+        page.get_by_role("button", name="100 ms earlier").click()
+        expect(page.get_by_label("Subtitle offset (ms)")).to_have_value("-100")
+        expect(page.get_by_role("button", name="Render again")).to_be_enabled()
         page.get_by_label("Word 1").fill("")
         expect(page.get_by_role("button", name=re.compile("All words hidden"))).to_be_visible()
         page.get_by_role("button", name=re.compile("resiko")).click()
@@ -728,6 +738,7 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
             page.get_by_role("button", name="Render again").click()
         assert sent.value.post_data_json == {
             "expected_revision": 1,
+            "offset_ms": -100,
             "edits": {
                 "0.0": {"text": "Hi", "start_ms": 200, "end_ms": 600, "hidden": True, "joined": False},
                 "1.0": {"text": "risiko", "start_ms": 800, "end_ms": 1400, "hidden": False, "joined": False},
@@ -736,5 +747,5 @@ def test_subtitle_editor_queues_corrected_words_with_original_timing(settings, f
         expect(page.get_by_role("heading", name="Exports", exact=True)).to_be_visible()
         expect(page.get_by_role("link", name="Edit subtitles")).to_be_visible()
         page.goto(f"{url}/projects/{project_id}")
-        expect(page.get_by_role("link", name="Edit subtitles")).to_have_attribute("href", "/exports/youtube-export/subtitles")
+        expect(page.get_by_role("link", name="Edit subtitles")).to_have_attribute("href", editor_url)
         browser.close()

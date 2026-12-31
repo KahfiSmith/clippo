@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from .captions import Word, WordEdit, WordKey
+from .captions import CaptionOffsetMs, Word, WordEdit, WordKey
 from .contracts import ExportView
 from .db import Asset, Clip, EditorRevision, Export, Job, Source, YouTubeClipMedia
 from .project_admin import live_project
@@ -16,14 +16,16 @@ class YouTubeSubtitles(BaseModel):
     duration_ms: int
     cues: list[JsonSegment]
     edits: dict[WordKey, WordEdit]
+    offset_ms: CaptionOffsetMs = 0
 
 
 class SubtitleCorrection(BaseModel):
     expected_revision: int = Field(ge=1, strict=True)
     edits: dict[WordKey, WordEdit] = Field(max_length=1000)
+    offset_ms: CaptionOffsetMs | None = None
 
 
-def timed_words(cues: list[dict], edits: dict) -> list[Word]:
+def timed_words(cues: list[dict], edits: dict, duration_ms: int, offset_ms: int) -> list[Word]:
     words = []
     for cue_index, cue in enumerate(cues):
         for word_index, original in enumerate(cue["words"]):
@@ -38,7 +40,16 @@ def timed_words(cues: list[dict], edits: dict) -> list[Word]:
             for index, token in enumerate(tokens):
                 words.append(Word(token, start + (end - start) * index // len(tokens),
                                   start + (end - start) * (index + 1) // len(tokens)))
-    return sorted(words, key=lambda word: (word.start, word.end))
+    shifted = []
+    for word in words:
+        start, end = max(0, word.start + offset_ms), min(duration_ms, word.end + offset_ms)
+        if start < end:
+            shifted.append(Word(word.text, start, end))
+    return sorted(shifted, key=lambda word: (word.start, word.end))
+
+
+def export_subtitle_offset(config: dict) -> int:
+    return (config.get("captions") or {}).get("offset_ms", 0)
 
 
 def caption_cues(parsed: ParsedTranscript) -> list[dict]:
@@ -69,7 +80,7 @@ def register(api, engine, settings):
             _, clip, job, media = editable(db, export_id)
             return YouTubeSubtitles(
                 revision=clip.revision, duration_ms=media.duration_ms, cues=media.cues,
-                edits=job.config.get("subtitle_edits", {}),
+                edits=job.config.get("subtitle_edits", {}), offset_ms=export_subtitle_offset(job.config),
             )
 
     @api.post("/exports/{export_id}/subtitles", response_model=ExportView, status_code=202)
@@ -91,7 +102,9 @@ def register(api, engine, settings):
                     raise ApiError(422, "invalid_subtitle_edit", "The caption contains an invalid text character.") from exc
 
             edits = values.model_dump(mode="json")["edits"]
-            if edits == job.config.get("subtitle_edits", {}):
+            original_offset = export_subtitle_offset(job.config)
+            offset_ms = original_offset if values.offset_ms is None else values.offset_ms
+            if edits == job.config.get("subtitle_edits", {}) and offset_ms == original_offset:
                 return export_view(db, item)
             if clip.revision == values.expected_revision + 1:
                 previous = db.scalar(select(Export).join(Job).where(
@@ -99,7 +112,9 @@ def register(api, engine, settings):
                 ))
                 if previous is not None:
                     previous_config = required(db, Job, previous.job_id).config
-                    if previous_config.get("subtitle_parent_id") == item.id and previous_config.get("subtitle_edits") == edits:
+                    if (previous_config.get("subtitle_parent_id") == item.id
+                            and previous_config.get("subtitle_edits") == edits
+                            and export_subtitle_offset(previous_config) == offset_ms):
                         return export_view(db, previous)
             check_revision(clip, values.expected_revision)
 
@@ -107,6 +122,7 @@ def register(api, engine, settings):
             db.add(EditorRevision(clip_id=clip.id, revision=clip.revision, document=item.document))
             correction = Job(source_id=clip.source_id, kind="youtube_clip", config={
                 **job.config, "subtitle_parent_id": item.id, "subtitle_edits": edits,
+                "captions": {**job.config["captions"], "offset_ms": offset_ms},
             })
             db.add(correction)
             db.flush()

@@ -52,6 +52,7 @@ class JobView(BaseModel):
     stage: str
     error: str | None
     progress_percent: int | None = None
+    transcript_id: str | None = None
 
 
 class YouTubeSourceView(BaseModel):

@@ -18,6 +18,7 @@
   type Effect = NonNullable<NonNullable<Generation['captions']>['effect']>;
   type Title = NonNullable<Generation['title_overlay']>;
   type Position = Title['position'];
+  type WhisperLanguage = '' | NonNullable<Schema['TranscribeInput']['language']>;
   const positions: { value: Position; label: string }[] = [
     { value: 'top', label: 'Top' }, { value: 'center', label: 'Center' }, { value: 'bottom', label: 'Bottom' }
   ];
@@ -48,7 +49,8 @@
     fontId: string; color: string; size: number; effect?: Effect; pending?: { payload: string; id: string };
     title?: Title; subtitlePosition?: Position; subtitleOpacity?: number;
     aspect?: Aspect; padding?: number; limit?: number; stroke?: string; strokeWidth?: number;
-    whisperModel?: string; followSpeaker?: boolean; trackingMode?: TrackingMode; activeColor?: string;
+    whisperModel?: string; whisperLanguage?: WhisperLanguage;
+    followSpeaker?: boolean; trackingMode?: TrackingMode; activeColor?: string;
     lastCaptionChoice?: string;
   };
 
@@ -101,6 +103,7 @@
   let asrAvailable = $state(false);
   let asrModels = $state<string[]>(['tiny', 'base', 'small', 'medium', 'large-v3']);
   let whisperModel = $state('medium');
+  let whisperLanguage = $state<WhisperLanguage>('');
   let localAsrModel = $state<string | null>(null);
   let busy = $state('');
   let error = $state('');
@@ -166,6 +169,7 @@
         stroke = draft.stroke ?? '#101116';
         strokeWidth = draft.strokeWidth;
         whisperModel = draft.whisperModel ?? whisperModel;
+        whisperLanguage = draft.whisperLanguage ?? whisperLanguage;
       }
     } catch {
       // Session storage may be unavailable in private contexts.
@@ -201,7 +205,7 @@
     if (!restored || !sourceId) return;
     const draft: Draft = {
       moments, video, picked, seconds, layout, captionMode: captionChoice, fontId, color, size, effect: captionEffect, pending,
-      title, subtitlePosition, subtitleOpacity, aspect, padding, limit, stroke, strokeWidth, whisperModel,
+      title, subtitlePosition, subtitleOpacity, aspect, padding, limit, stroke, strokeWidth, whisperModel, whisperLanguage,
       followSpeaker: autoFraming, trackingMode, activeColor, lastCaptionChoice
     };
     try { sessionStorage.setItem(`clippo-generator-${sourceId}`, JSON.stringify(draft)); } catch { /* Optional draft. */ }
@@ -348,20 +352,18 @@
   async function captionTranscript(id: string, mode: string) {
     if (mode !== 'auto') return mode;
     const chosenModel = whisperModel;
-    let job = await send<Job>('POST', `/sources/${id}/transcribe`, { model: chosenModel });
+    const language = whisperLanguage || null;
+    let job = await send<Job>('POST', `/sources/${id}/transcribe`, { model: chosenModel, language });
     while (active && ['queued', 'running', 'cancel_requested'].includes(job.state)) {
-      message = `Preparing automatic subtitles (${chosenModel}, auto-detect language)…`;
+      message = `Preparing automatic subtitles (${chosenModel}, ${language === 'id' ? 'Indonesian' : 'auto-detect language'})…`;
       await new Promise((resolve) => setTimeout(resolve, 1500));
       if (!active) return '';
       job = await request<Job>(`/jobs/${job.id}`);
     }
     if (job.state !== 'succeeded') throw new Error(job.error ?? 'Automatic subtitles did not finish.');
+    if (!job.transcript_id) throw new Error('Restart Clippo to use the updated subtitle transcriber.');
     transcripts = (await api.transcripts(id)).items;
-    const expectedName = localAsrModel && chosenModel === localAsrModel ? 'Offline transcription' : `Whisper (${chosenModel})`;
-    const automatic = transcripts.find((item) => item.name === expectedName)
-      ?? transcripts.find((item) => item.name === 'Offline transcription');
-    if (!automatic) throw new Error('The speech model did not return a subtitle transcript.');
-    return automatic.id;
+    return job.transcript_id;
   }
 
   async function copyTimestamp(item: Range) {
@@ -398,7 +400,7 @@
           captions: captionMode === 'off'
             ? null
             : captionMode === 'auto'
-              ? { ...captionBase, whisper_model: whisperModel }
+              ? { ...captionBase, whisper_model: whisperModel, language: whisperLanguage || null }
               : { ...captionBase, transcript_id: captionMode }
         };
         const payload = JSON.stringify({ route: 'youtube-clips', ...ytValues });
@@ -752,6 +754,14 @@
                   {#each asrModels as model (model)}
                     <option value={model}>{localAsrModel && model === localAsrModel ? `${model} (local)` : model}</option>
                   {/each}
+                </select>
+              </div>
+              <div class="field">
+                <label for="generator-whisper-language">Whisper language</label>
+                <select id="generator-whisper-language" bind:value={whisperLanguage}
+                  disabled={!!busy || captionMode !== 'auto'}>
+                  <option value="">Auto-detect</option>
+                  <option value="id">Bahasa Indonesia</option>
                 </select>
               </div>
               <div class="field">
