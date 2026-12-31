@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .editor import ASPECTS, Document
 from .media import MP4_INPUT, run_encoder, run_media
-from .title_text import GRAPHEMES, EmojiTitleFont, contains_emoji
+from .title_text import GRAPHEMES, TitleFont, contains_emoji
 
 
 def rect(layer, width, height):
@@ -74,14 +74,14 @@ def _full_title_band(canvas, text, y, size, alpha):
                                         fill=(0, 0, 0, alpha))
 
 
-def _emoji_title(layer, w, h, resolution):
+def _title_graphic(layer, w, h, resolution):
     compact = layer.background_style == "compact"
     full_width = layer.background_style == "full"
     alpha = round(layer.background_opacity * 255 / 100)
     result = Image.new("RGBA", (w, h), (0, 0, 0, 0 if compact or full_width else alpha))
     size_limit = min(round(layer.size * resolution / 720), h) if compact else min(layer.size, h // 2)
     for size in range(max(8, size_limit), 7, -1):
-        font = EmojiTitleFont(size)
+        font = TitleFont(size, full_width=full_width)
         pad_x = max(1, round(size * .32)) if compact else round(size * .4) if full_width else 0
         pad_y = max(1, round(size * .13)) if compact else 0
         limit = max(1, (int(w * .85) if compact else w) - 2 * pad_x)
@@ -116,22 +116,16 @@ def graphics_file(file, layer, w, h, images, *, resolution=720):
                 result = Image.new("RGBA", (w, h))
                 thumb = ImageOps.contain(image, (w, h))
                 result.paste(thumb, ((w - thumb.width) // 2, (h - thumb.height) // 2))
-    elif contains_emoji(layer.text):
-        result = _emoji_title(layer, w, h, resolution)
+    elif layer.background_style == "full" or contains_emoji(layer.text):
+        result = _title_graphic(layer, w, h, resolution)
     elif layer.background_style == "compact":
         result = _compact_title(layer, w, h, resolution)
     else:
         alpha = round(layer.background_opacity * 255 / 100)
-        full_width = layer.background_style == "full"
-        result = Image.new("RGBA", (w, h), (0, 0, 0, 0 if full_width else alpha))
-        text = Image.new("RGBA", (w, h)) if full_width and alpha else result
-        width = max(1, w - 2 * round(layer.size * .4)) if full_width else w
-        size = max(10, min(layer.size, h // 2, int(width / max(1, len(layer.text)) * 1.55)))
-        ImageDraw.Draw(text).text((w // 2, h // 2), layer.text, fill=layer.color,
-                                  font=ImageFont.load_default(size), anchor="mm")
-        if text is not result:
-            _full_title_band(result, text, 0, size, alpha)
-            result.alpha_composite(text)
+        result = Image.new("RGBA", (w, h), (0, 0, 0, alpha))
+        size = max(10, min(layer.size, h // 2, int(w / max(1, len(layer.text)) * 1.55)))
+        ImageDraw.Draw(result).text((w // 2, h // 2), layer.text, fill=layer.color,
+                                    font=ImageFont.load_default(size), anchor="mm")
     result.save(file, compress_level=1)
 
 

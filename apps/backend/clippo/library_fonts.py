@@ -7,6 +7,7 @@ from pathlib import Path
 from .db import LibraryAsset
 
 FONT_DIR = Path(__file__).with_name("fonts")
+PUBLIC_SANS_REGULAR = "PublicSans-Regular.ttf"
 MAX_LOCAL_FONT_BYTES = 8 * 1024 * 1024
 BUILTIN_FONTS = {
     "builtin-fredoka-bold": (
@@ -16,6 +17,10 @@ BUILTIN_FONTS = {
     "builtin-nunito-black": (
         "Nunito Black", "Nunito-Black.ttf", 125_376,
         "9caa6d5464d4438c3092a05d47952099e208862cacd5f655acb64012a1a15e78",
+    ),
+    "builtin-public-sans-regular": (
+        "Public Sans Regular", PUBLIC_SANS_REGULAR, 84_836,
+        "b577e9bc9887284e90aae5ad0699689ce36b5cd96207efbec68f77f8aed88379",
     ),
 }
 _BUILTIN_FILES = {spec[1] for spec in BUILTIN_FONTS.values()}

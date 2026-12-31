@@ -1,12 +1,14 @@
 """Rasterize mixed title text and emoji with a shared baseline."""
 
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from itertools import groupby
 from math import ceil, floor
 from pathlib import Path
 
 import regex
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+from .library_fonts import FONT_DIR, PUBLIC_SANS_REGULAR
 
 ASSETS = Path(__file__).with_name("title_assets")
 GRAPHEMES = regex.compile(r"\X")
@@ -30,12 +32,16 @@ def _crying_face(size: int) -> Image.Image:
     return ImageOps.contain(rgba.crop(rgba.getbbox()), (size, size), Image.Resampling.LANCZOS)
 
 
-class EmojiTitleFont:
-    def __init__(self, size: int):
+class TitleFont:
+    def __init__(self, size: int, *, full_width: bool):
         self.size = size
         self.icon_pad = max(1, round(size * .05))
-        self.text = ImageFont.load_default(size)
-        self.emoji = ImageFont.truetype(str(ASSETS / "NotoEmoji-Regular.ttf"), size)
+        self.text = (ImageFont.truetype(FONT_DIR / PUBLIC_SANS_REGULAR, size)
+                     if full_width else ImageFont.load_default(size))
+
+    @cached_property
+    def emoji(self) -> ImageFont.FreeTypeFont:
+        return ImageFont.truetype(ASSETS / "NotoEmoji-Regular.ttf", self.size)
 
     def runs(self, text):
         for kind, clusters in groupby(GRAPHEMES.findall(text), _run_kind):

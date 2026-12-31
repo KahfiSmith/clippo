@@ -218,7 +218,7 @@ def test_title_overlay_draws_two_colored_crying_emoji_and_a_font_fallback(tmp_pa
 
 @pytest.mark.parametrize("title", ["Clippo", "Clippo 😭😭"])
 def test_full_width_title_background_fits_the_rendered_text(tmp_path, title):
-    layer = Layer(id="title", kind="text", text=title, size=30, background_style="full", background_opacity=60)
+    layer = Layer(id="title", kind="text", text=title, size=30, background_style="full", background_opacity=50)
     output = tmp_path / "title.png"
     foreground = tmp_path / "title-text.png"
     graphics_file(output, layer, 720, 140, {})
@@ -228,8 +228,8 @@ def test_full_width_title_background_fits_the_rendered_text(tmp_path, title):
         _, text_top, _, text_bottom = text.getbbox()
         assert (left, right) == (0, 720)
         assert (text_top - top, bottom - text_bottom) == (8, 8)
-        assert top > 40 and bottom < 100
-        assert overlay.getpixel((0, 70)) == (0, 0, 0, 153)
+        assert abs((top + bottom) / 2 - 70) <= 1
+        assert overlay.getpixel((0, 70)) == (0, 0, 0, 128)
 
 
 def test_compact_title_renders_tight_background_and_wraps_long_text(tmp_path):
@@ -398,9 +398,13 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         expect(page.get_by_role("combobox", name="Title background", exact=True)).to_have_value("full")
         expect(page.get_by_role("slider", name="Title background opacity (50%)")).to_have_value("50")
         expect(page.get_by_role("slider", name="Title font size (30px)")).to_have_value("30")
-        page.get_by_label("Title text").fill("Podcast highlight")
+        with page.expect_response(lambda response: response.url.endswith("/library/builtin-public-sans-regular/content")) as font:
+            page.get_by_label("Title text").fill("Podcast highlight")
+        assert font.value.ok
         expect(page.get_by_label("Layout preview")).to_have_count(0)
-        expect(page.get_by_role("img", name="Title style preview", exact=True)).to_be_visible()
+        title_preview = page.get_by_role("img", name="Title style preview", exact=True)
+        expect(title_preview).to_be_visible()
+        expect(title_preview.get_by_text("Podcast highlight 😭😭", exact=True)).to_have_css("font-family", '"Clippo Title", sans-serif')
         expect(page.get_by_role("img", name="Subtitle style preview")).to_be_visible()
         expect(page.get_by_role("button", name="YouTube link")).to_have_attribute("aria-pressed", "true")
         expect(page.get_by_label("Video file")).to_have_count(0)
