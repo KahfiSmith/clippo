@@ -925,8 +925,8 @@
   }
   .title-demo { display: grid; place-items: center; min-block-size: 3rem; background: var(--field); color: white; }
   .full-title-text {
-    display: grid; place-items: center; inline-size: 100%; padding: .2em .4em;
-    text-align: center; overflow-wrap: anywhere;
+    display: grid; place-items: center; inline-size: 100%; padding: .04em .4em;
+    line-height: 1.05; text-align: center; overflow-wrap: anywhere;
   }
   .sample { transform: translateY(-50%); padding: .12rem .15rem; }
   .caption-demo { padding: .85rem; text-align: center; overflow: hidden; }
