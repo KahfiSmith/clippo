@@ -363,6 +363,9 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         page.get_by_label("Start time").fill("12:00")
         page.get_by_label("End time").fill("12:45")
         page.get_by_role("button", name="Add moment").click()
+        expect(page.get_by_role("list", name="Available moments").get_by_role("checkbox")).to_be_checked()
+        expect(page.get_by_label("Start time")).to_have_value("12:00")
+        expect(page.get_by_label("End time")).to_have_value("12:45")
 
         expect(page.get_by_label("Title text")).to_be_visible()
         expect(page.get_by_label("Model (Whisper)")).to_be_hidden()
@@ -611,6 +614,8 @@ def test_clipper_renders_local_mp4_with_ratio_and_text_settings(settings, fixtur
         page.get_by_label("End time").fill("2.9")
         page.get_by_role("button", name="Add moment").click()
         page.get_by_role("list", name="Available moments").get_by_role("button", name="Preview", exact=True).click()
+        expect(page.get_by_label("Start time")).to_have_value("0.5")
+        expect(page.get_by_label("End time")).to_have_value("2.9")
         preview = page.get_by_role("region", name="Segment preview player")
         expect(preview.get_by_text("00:00.000 / 00:02.400", exact=True)).to_be_visible()
         preview.get_by_role("button", name="Play segment").click()
