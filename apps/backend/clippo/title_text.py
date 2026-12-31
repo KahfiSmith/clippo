@@ -25,7 +25,7 @@ def _run_kind(cluster: str) -> str:
 
 @lru_cache(maxsize=64)
 def _crying_face(size: int) -> Image.Image:
-    with Image.open(ASSETS / "fluent-crying-face.png") as source:
+    with Image.open(ASSETS / "crying-face.png") as source:
         rgba = source.convert("RGBA")
     return ImageOps.contain(rgba.crop(rgba.getbbox()), (size, size), Image.Resampling.LANCZOS)
 
