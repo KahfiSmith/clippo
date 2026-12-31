@@ -69,7 +69,7 @@ def _compact_title(layer, w, h, resolution):
 
 def _full_title_band(canvas, text, y, size, alpha):
     if alpha and (ink := text.getbbox()):
-        padding = max(1, round(size * .1))
+        padding = max(1, round(size / 6))
         ImageDraw.Draw(canvas).rectangle((0, y + ink[1] - padding, canvas.width - 1, y + ink[3] + padding - 1),
                                         fill=(0, 0, 0, alpha))
 

@@ -220,11 +220,14 @@ def test_title_overlay_draws_two_colored_crying_emoji_and_a_font_fallback(tmp_pa
 def test_full_width_title_background_fits_the_rendered_text(tmp_path, title):
     layer = Layer(id="title", kind="text", text=title, size=30, background_style="full", background_opacity=60)
     output = tmp_path / "title.png"
+    foreground = tmp_path / "title-text.png"
     graphics_file(output, layer, 720, 140, {})
-    with Image.open(output) as overlay:
+    graphics_file(foreground, layer.model_copy(update={"background_opacity": 0}), 720, 140, {})
+    with Image.open(output) as overlay, Image.open(foreground) as text:
         left, top, right, bottom = overlay.getbbox()
+        _, text_top, _, text_bottom = text.getbbox()
         assert (left, right) == (0, 720)
-        assert 27 <= bottom - top <= 39
+        assert (text_top - top, bottom - text_bottom) == (5, 5)
         assert top > 40 and bottom < 100
         assert overlay.getpixel((0, 70)) == (0, 0, 0, 153)
 
