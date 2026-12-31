@@ -153,6 +153,8 @@
   );
 
   onMount(() => {
+    const titleFont = new FontFace('Clippo Title', 'url(/api/v1/library/builtin-public-sans-regular/content)');
+    document.fonts.add(titleFont);
     try {
       const saved = sourceId && sessionStorage.getItem(`clippo-generator-${sourceId}`);
       if (saved) {
@@ -180,6 +182,7 @@
       // Session storage may be unavailable in private contexts.
     }
     restored = true;
+    return () => { document.fonts.delete(titleFont); };
   });
   onDestroy(() => { active = false; });
 
@@ -949,6 +952,7 @@
   .title-demo { display: grid; place-items: center; min-block-size: 3rem; background: var(--field); color: white; }
   .full-title-text {
     display: grid; place-items: center; inline-size: 100%; padding: .26em .4em;
+    font-family: 'Clippo Title', sans-serif; font-weight: 400;
     line-height: 1.05; text-align: center; overflow-wrap: anywhere;
   }
   .sample { transform: translateY(-50%); padding: .12rem .15rem; }
