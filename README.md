@@ -19,7 +19,7 @@ Run `./scripts/install-launcher.sh` once from the checkout to install `clippo` i
 
 ### YouTube link
 
-1. Paste a URL, choose an output ratio and crop, and select **Scan heatmap** for public Most Replayed moments. **Max clips** defaults to one result per scan. Choose **Custom start/end** to add a range manually.
+1. Paste a URL, choose an output ratio and crop, and select **Scan heatmap** for public Most Replayed moments. **Max clips** defaults to one result per scan. Choose **Custom start/end** to add a range manually. **Add moment** keeps the timestamps in the form so you can adjust them for another range.
 2. In **Segments**, select the ranges you want. **Preview → Play segment** plays the selected range in an embedded YouTube player when the video allows embedding. The progress bar shows the segment duration, including any padding already in the range. **YouTube ↗** opens the original at the start time, and **Copy** copies the timestamp URL.
 3. Enter a title, choose **Top**, **Center**, or **Bottom**, and use the **Subtitles** switch to turn captions on or off. New clips default to **Automatic · local Whisper** with the `medium` model when transcription is available and the source has audio. Subtitles use **Single Word Pop**, **Nunito Black**, and a **5 px** stroke at the **Bottom** of the frame. Open **Advanced styling** to change the model, adjust styling, or use an imported transcript.
 4. Choose **Generate clips** to render the selected ranges. Clippo reuses saved segments that match the video and exact timestamps and downloads the others. Each segment can be up to 10 minutes. Use videos you have permission to use. In **Exports**, check job progress and select **Preview clip** to play the finished MP4 before downloading it.
