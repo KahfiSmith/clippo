@@ -230,7 +230,11 @@ def test_medium_title_increases_aileron_text_weight_without_stroking_emoji():
 
 @pytest.mark.parametrize("title", ["Clippo", "Clippo😭😭"])
 def test_full_width_title_background_fits_the_rendered_text(tmp_path, title):
-    layer = Layer(id="title", kind="text", text=title, size=30, background_style="full", background_opacity=50)
+    options = GenerateInput(
+        request_id=uuid4(), clips=[{"name": "Title test", "start_ms": 0, "end_ms": 1000}],
+        title_overlay={"text": title, "size": 30, "background_style": "full", "background_opacity": 50},
+    )
+    layer = document_for(options).layers[-1]
     output = tmp_path / "title.png"
     foreground = tmp_path / "title-text.png"
     graphics_file(output, layer, 720, 140, {})
@@ -242,6 +246,7 @@ def test_full_width_title_background_fits_the_rendered_text(tmp_path, title):
         assert (text_top - top, bottom - text_bottom) == (8, 8)
         assert abs((top + bottom) / 2 - 70) <= 1
         assert overlay.getpixel((0, 70)) == (0, 0, 0, 128)
+        assert (238, 238, 238, 255) in text.get_flattened_data()
 
 
 def test_compact_title_renders_tight_background_and_wraps_long_text(tmp_path):
@@ -416,6 +421,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
         expect(title_preview).to_be_visible()
         title_sample = title_preview.get_by_text("Podcast highlight😭😭", exact=True)
         expect(title_sample).to_have_css("font-weight", "500")
+        expect(title_sample).to_have_css("color", "rgb(238, 238, 238)")
         expect(page.get_by_role("img", name="Subtitle style preview")).to_be_visible()
         expect(page.get_by_role("button", name="YouTube link")).to_have_attribute("aria-pressed", "true")
         expect(page.get_by_label("Video file")).to_have_count(0)
@@ -464,6 +470,7 @@ def test_clipper_queues_styled_youtube_segments_without_local_media(settings, tm
                 title = saved.document["layers"][1]
                 assert title["text"] == "Podcast highlight😭😭"
                 assert title["background_style"] == "full"
+                assert title["color"] == "#EEEEEE"
                 assert title["background_opacity"] == 50
                 assert title["y"] + title["h"] / 2 == pytest.approx(.675)
                 assert job.config["captions"]["font_id"] == "folder-montserrat-bold"

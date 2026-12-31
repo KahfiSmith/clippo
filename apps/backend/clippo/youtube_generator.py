@@ -90,6 +90,7 @@ def document_for(values: GenerateInput) -> Document:
         layers.append(Layer(
             id="title", kind="text", text=title.text, y=TITLE_TOP[title.position], h=TITLE_HEIGHT,
             size=title.size or (36 if title.background_style == "compact" else 48),
+            color="#EEEEEE" if title.background_style == "full" else "#FFFFFF",
             background_opacity=title.background_opacity, background_style=title.background_style,
         ))
     return Document(aspect=values.aspect, layers=layers, captions=values.captions)
